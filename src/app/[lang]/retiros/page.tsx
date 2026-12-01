@@ -5,7 +5,8 @@ import { RetreatCard } from '@/components/retreats/RetreatCard';
 import { listRetreats, retreatOffers } from '@/lib/retreats.server';
 import { retreatFromTotal, retreatRemaining } from '@/lib/retreats';
 
-export const dynamic = 'force-dynamic';
+// ISR: remaining places change with paid bookings, so refresh at least every 5 minutes.
+export const revalidate = 300;
 
 const siteUrl = 'https://casadelcaballosonador.com';
 

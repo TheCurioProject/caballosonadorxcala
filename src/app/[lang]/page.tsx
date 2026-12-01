@@ -9,7 +9,6 @@ import { calaConfiguration } from '@/lib/cala/config';
 import { lodgingPrice, lodgingRoomNumber, lodgingText } from '@/lib/lodgings';
 
 import { unstable_cache } from 'next/cache';
-import { stripe } from '@/lib/stripe';
 
 const getCachedExperiences = unstable_cache(
   async () => {
@@ -57,35 +56,16 @@ const Location = nextDynamic(() => import('@/components/home/Location').then(mod
 const Footer = nextDynamic(() => import('@/components/home/Footer').then(mod => mod.Footer));
 const FoodServices = nextDynamic(() => import('@/components/home/FoodServices').then(mod => mod.FoodServices));
 
-import { BookingSuccessModal } from '@/components/home/BookingSuccessModal';
 
-// Revalidate page every 60 seconds (ISR) to fix caching issues without losing performance
-export const dynamic = 'force-dynamic';
+// Served from cache (ISR); CALA/admin edits call revalidatePublicSite() so changes show right away.
+// Legacy "?success=true&session_id=…" links are redirected to /checkout/success/ by src/proxy.ts.
+export const revalidate = 3600;
 
-export default async function Home({ params, searchParams }: { params: Promise<{ lang: 'es' | 'en' }>, searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+export default async function Home({ params }: { params: Promise<{ lang: 'es' | 'en' }> }) {
   const { lang } = await params;
-  const search = await searchParams;
   const safeLang = lang || 'es';
   const dict = await getDictionary(safeLang);
-  const [siteImages, catalog] = await Promise.all([getSiteImages(), calaConfiguration().ready ? getLodgings().catch(()=>[]) : Promise.resolve(null)]);
-
-  let bookingSuccessData = null;
-  if (search.success === 'true' && typeof search.booking_id === 'string' && typeof search.session_id === 'string') {
-    try {
-      const session = await stripe.checkout.sessions.retrieve(search.session_id);
-      if (['paid', 'no_payment_required'].includes(session.payment_status) && session.metadata?.bookingId === search.booking_id) {
-        const id = Number(search.booking_id);
-        if (Number.isSafeInteger(id) && id > 0) {
-          bookingSuccessData = await prisma.booking.findUnique({
-            where: { id },
-            select: { id: true, guestName: true, guestEmail: true, checkIn: true, checkOut: true, totalPrice: true, payment_status: true },
-          });
-        }
-      }
-    } catch (error) {
-      console.error('[Home] Payment verification failed', error);
-    }
-  }
+  const [siteImages, catalog] = await Promise.all([getSiteImages(), calaConfiguration().ready ? getLodgings() : Promise.resolve(null)]);
 
   // Fetch from database using Next.js cache
   let experiences = await getCachedExperiences();
@@ -148,8 +128,6 @@ export default async function Home({ params, searchParams }: { params: Promise<{
 
   return (
     <div className="bg-[#F9F7F4] font-sans min-h-screen antialiased selection:bg-[#9B7E67] selection:text-[#F9F7F4]">
-      
-      {bookingSuccessData && <BookingSuccessModal booking={bookingSuccessData as any} lang={safeLang} />}
 
       <main>
         <Hero imageSrc={getImageUrl('/casaexterior.webp', siteImages)} />

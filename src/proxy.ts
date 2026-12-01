@@ -107,6 +107,19 @@ export default async function proxy(request: NextRequest) {
     });
     return redirect;
   }
+  // The home page is now served from cache and no longer reads the query string:
+  // send old Stripe return links (/es/?success=true&session_id=…) to the success page.
+  const query = request.nextUrl.searchParams;
+  if (path === `/${urlLocale}/` && query.get("success") === "true" && query.get("session_id")) {
+    const target = request.nextUrl.clone();
+    target.pathname = `/${urlLocale}/checkout/success/`;
+    target.search = "";
+    for (const key of ["session_id", "booking_id"]) {
+      const value = query.get(key);
+      if (value) target.searchParams.set(key, value);
+    }
+    return NextResponse.redirect(target);
+  }
   if (cookieLocale !== urlLocale)
     response.cookies.set("NEXT_LOCALE", urlLocale, {
       path: "/",

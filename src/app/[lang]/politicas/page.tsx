@@ -4,7 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { calaConfiguration } from '@/lib/cala/config';
 import { getLodgings } from '@/lib/lodgings.server';
 import { lodgingText } from '@/lib/lodgings';
-export const dynamic='force-dynamic';
+export const revalidate = 3600; // ISR; refreshed on demand by revalidatePublicSite()
 
 import type { Metadata } from 'next';
 
@@ -33,7 +33,7 @@ export default async function PoliticasPage({ params }: { params: Promise<{ lang
   const { lang } = await params;
   const isEn = lang === 'en';
 
-  const catalog=calaConfiguration().ready ? await getLodgings().catch(()=>[]) : null;
+  const catalog=calaConfiguration().ready ? await getLodgings() : null;
   const texts = {
     title: isEn ? 'Policies and Conditions' : 'Políticas y Condiciones',
     back: isEn ? 'Back to home' : 'Volver al inicio',

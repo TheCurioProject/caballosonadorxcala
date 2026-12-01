@@ -1,7 +1,7 @@
 import { getSiteImages } from '@/lib/siteImages.server';
 import type { Metadata } from 'next';
 
-export const revalidate = 60;
+export const revalidate = 3600; // admin edits call revalidatePublicSite()
 
 const siteUrl = 'https://casadelcaballosonador.com';
 

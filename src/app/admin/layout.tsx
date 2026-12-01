@@ -1,3 +1,4 @@
+import { CalaDocument } from "@/components/CalaDocument";
 import Link from "next/link";
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
@@ -40,8 +41,10 @@ export default async function Layout({
   const saved = (await cookies()).get("cala-locale")?.value;
   const locale = saved === "en" || saved === "es" ? saved : undefined;
   const config = calaConfiguration();
+  const lang = locale ?? "es";
   if (!config.ready)
     return (
+      <CalaDocument lang={lang}>
       <main className="setup-card">
         <img src="/cala/pwa/icon-192.png" width={72} height={72} alt="CALA" />
         <p className="eyebrow">CASA CABALLO SOÑADOR</p>
@@ -68,10 +71,13 @@ export default async function Layout({
           Volver a la web
         </Link>
       </main>
+      </CalaDocument>
     );
   return (
-    <Suspense fallback={<CalaSplash />}>
-      <SiteAdmin locale={locale}>{children}</SiteAdmin>
-    </Suspense>
+    <CalaDocument lang={lang}>
+      <Suspense fallback={<CalaSplash />}>
+        <SiteAdmin locale={locale}>{children}</SiteAdmin>
+      </Suspense>
+    </CalaDocument>
   );
 }

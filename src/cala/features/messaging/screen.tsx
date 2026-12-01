@@ -227,7 +227,7 @@ function PropertyInbox({ compact }: { compact: boolean }) {
     void load();
     const t = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
-    }, 20000);
+    }, 60000); // each poll is a serverless call: keep it gentle (Vercel Hobby CPU)
     return () => window.clearInterval(t);
   }, [load]);
 

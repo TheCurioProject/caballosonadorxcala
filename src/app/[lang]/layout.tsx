@@ -1,6 +1,24 @@
+import '../globals.css';
 import { notFound } from 'next/navigation';
-import { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { getDictionary } from '@/i18n/dictionaries';
+import { fontVariables } from '@/lib/fonts';
+import { SiteChrome } from '@/components/SiteChrome';
+
+// Root layout of the public site. It reads no request headers or cookies, so its
+// pages are rendered once and served from cache (ISR) instead of on every visit;
+// CALA edits refresh them through revalidatePublicSite().
+export const dynamicParams = false;
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#F9F7F4' },
+    { media: '(prefers-color-scheme: dark)', color: '#0A0908' },
+  ],
+};
 
 export async function generateStaticParams() {
   return [{ lang: 'es' }, { lang: 'en' }];
@@ -19,6 +37,19 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: 'es
     : 'boutique hotel Chacala Nayarit, Casa Caballo Sonador, luxury villa rental Mexico, Pacific coast retreat, exclusive accommodation Riviera Nayarit, private hotel Chacala, Nayarit nature lodge';
 
   return {
+    metadataBase: new URL(siteUrl),
+    authors: [{ name: 'Casa Caballo Soñador' }],
+    creator: 'The Curio Agency',
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        'max-image-preview': 'large',
+        'max-snippet': -1,
+      },
+    },
     title: { absolute: `Casa Caballo Soñador | ${dict.hero.reserve}` },
     description: dict.about.p1,
     keywords,
@@ -56,7 +87,6 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: 'es
   };
 }
 
-import { DictionaryProvider } from '@/i18n/DictionaryContext';
 
 // JSON-LD schemas for Hotel and LocalBusiness rich results
 const hotelSchema = {
@@ -119,13 +149,22 @@ export default async function LangLayout({
   const dict = await getDictionary(safeLang);
 
   return (
-    <DictionaryProvider dict={dict}>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(hotelSchema) }}
-      />
-      {children}
-    </DictionaryProvider>
+    <html lang={safeLang} className={fontVariables}>
+      <head>
+        {/* Preconnect to external resources for faster loading */}
+        <link rel="preconnect" href="https://res.cloudinary.com" />
+        <link rel="dns-prefetch" href="https://res.cloudinary.com" />
+        <link rel="preconnect" href="https://maps.googleapis.com" />
+        <link rel="dns-prefetch" href="https://maps.googleapis.com" />
+        <link rel="preconnect" href="https://maps.gstatic.com" crossOrigin="anonymous" />
+      </head>
+      <body className="font-sans bg-brand-beige text-brand-dark antialiased selection:bg-brand-terracotta selection:text-brand-beige">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(hotelSchema) }}
+        />
+        <SiteChrome dict={dict}>{children}</SiteChrome>
+      </body>
+    </html>
   );
 }
-

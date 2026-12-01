@@ -3,7 +3,7 @@ import { getDictionary } from '@/i18n/dictionaries';
 import { listTours } from '@/lib/tours.server';
 import type { Metadata } from 'next';
 
-export const revalidate = 60;
+export const revalidate = 3600; // admin edits call revalidatePublicSite()
 
 const siteUrl = 'https://casadelcaballosonador.com';
 
