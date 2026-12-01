@@ -243,14 +243,21 @@ export function WorkspaceProvider({
       }
     };
     const offline = () => setSyncStatus("offline");
-    const timer = setInterval(() => void poll(), STAMP_POLL_MS);
-    document.addEventListener("visibilitychange", poll);
+    // A hidden tab makes no requests (each one is billed serverless CPU); coming
+    // back to it checks at once through the visibilitychange listener below.
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void poll();
+    }, STAMP_POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void poll();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", poll);
     window.addEventListener("pageshow", poll);
     window.addEventListener("offline", offline);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", poll);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", poll);
       window.removeEventListener("pageshow", poll);
       window.removeEventListener("offline", offline);

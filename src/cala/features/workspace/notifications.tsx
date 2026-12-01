@@ -32,7 +32,7 @@ type State = {
 type DeviceState = "unsupported" | "ios-install" | "blocked" | "off" | "on";
 
 const POLL_MS = 60_000;
-const HIDDEN_POLL_MS = 5 * 60_000;
+const HIDDEN_POLL_MS = 10 * 60_000; // web push already alerts at once
 const icons: Record<string, AssetId> = {
   "reservation.created": "reservation",
   "reservation.cancelled": "cancel-reservation",

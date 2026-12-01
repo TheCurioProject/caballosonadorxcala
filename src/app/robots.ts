@@ -12,6 +12,10 @@ export default function robots(): MetadataRoute.Robots {
           '/admin/',
           '/api/',
           '/api/admin/',
+          '/cala/',
+          // Server-rendered per visit (payment check): nothing to index there.
+          '/es/checkout/',
+          '/en/checkout/',
         ],
       },
     ],

@@ -107,19 +107,6 @@ export default async function proxy(request: NextRequest) {
     });
     return redirect;
   }
-  // The home page is now served from cache and no longer reads the query string:
-  // send old Stripe return links (/es/?success=true&session_id=…) to the success page.
-  const query = request.nextUrl.searchParams;
-  if (path === `/${urlLocale}/` && query.get("success") === "true" && query.get("session_id")) {
-    const target = request.nextUrl.clone();
-    target.pathname = `/${urlLocale}/checkout/success/`;
-    target.search = "";
-    for (const key of ["session_id", "booking_id"]) {
-      const value = query.get(key);
-      if (value) target.searchParams.set(key, value);
-    }
-    return NextResponse.redirect(target);
-  }
   if (cookieLocale !== urlLocale)
     response.cookies.set("NEXT_LOCALE", urlLocale, {
       path: "/",
@@ -130,5 +117,15 @@ export default async function proxy(request: NextRequest) {
   return response;
 }
 export const config = {
-  matcher: ["/uploads/:path*", "/admin/:path*", "/((?!_next|.*\\..*).*)"],
+  // Every proxy run is billed serverless CPU on Vercel, so the cached public pages
+  // (/es/…, /en/…) and public APIs skip it: SiteChrome keeps the NEXT_LOCALE cookie and
+  // redirects old Stripe return links in the browser. The proxy still guards CALA
+  // (/admin, /api/cala, /api/admin, /uploads, /cala) and adds the locale to bare paths.
+  matcher: [
+    "/uploads/:path*",
+    "/admin/:path*",
+    "/api/cala/:path*",
+    "/api/admin/:path*",
+    "/((?!_next/|api/|es/|en/|es$|en$|.*\\..*).*)",
+  ],
 };

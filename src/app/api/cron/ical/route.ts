@@ -2,7 +2,6 @@ import { isCronAuthorized } from '@/lib/cronAuth';
 import { NextResponse } from 'next/server';
 import { syncAllIcalFeeds } from '@/lib/icalSync';
 import { syncAllCalendarLinks } from '@/lib/cala/connectors/calendar-sync';
-import { revalidatePublicSite } from '@/lib/revalidatePublic';
 import { deliverReplies } from '@/lib/cala/connectors/smtp';
 import { deliverGuestMail } from '@/lib/cala/guest-mail';
 
@@ -29,7 +28,9 @@ export async function GET(request: Request) {
     const replies = await deliverReplies({ max: 20 }).catch((e) => ({ error: String(e?.message ?? e) }));
     // CALA scheduled guest e-mails (Plantillas de mensajes) that are due now.
     const guestMail = await deliverGuestMail({ max: 15 }).catch((e) => ({ error: String(e?.message ?? e) }));
-    revalidatePublicSite();
+    // No revalidatePublicSite() here: the public pages show rates and texts, not calendars
+    // (availability is read live by /api/availability), and wiping the page cache every few
+    // minutes made Vercel re-render the site over and over.
     console.log(`[iCal Cron] Finished. Sources: ${result.totalSources}, Success: ${result.successCount}, Blocks added: ${result.totalBlocks}`);
 
     return NextResponse.json({
