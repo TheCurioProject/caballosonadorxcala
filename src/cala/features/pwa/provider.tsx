@@ -72,8 +72,17 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
     let disposed = false;
     const watched = new Set<ServiceWorker>();
+    // An update exists only when a new worker waits behind one that already
+    // controls the page. On a first install the worker passes through
+    // "installed" (briefly `waiting`) with no controller: that is not an update.
+    // Re-evaluated on every state change so the button hides once it activates.
     const ready = () => {
-      if (!disposed && registration.current?.waiting) setUpdateAvailable(true);
+      if (disposed) return;
+      setUpdateAvailable(
+        Boolean(
+          registration.current?.waiting && navigator.serviceWorker.controller,
+        ),
+      );
     };
     const watch = () => {
       const worker = registration.current?.installing;
