@@ -62,7 +62,10 @@ export async function syncAllCalendarLinks(budgetMs = 45000) {
   const started = Date.now();
   const admin = untyped(supabaseAdminClient());
   const { data, error } = await admin.rpc("pms_service_calendar_links", { only_link: null });
-  if (error) throw new Error("calendar links unavailable");
+  if (error) {
+    console.error("[calendar links unavailable]", error.code, error.message, error.hint ?? "");
+    throw new Error("calendar links unavailable");
+  }
   const results: { id: string; ok: boolean; error?: string }[] = [];
   for (const link of (data ?? []) as LinkRow[]) {
     if (Date.now() - started > budgetMs) break;

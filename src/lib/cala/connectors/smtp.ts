@@ -135,7 +135,10 @@ export async function deliverReplies(options: { only?: string; max?: number } = 
     max_items: options.max ?? 20,
     only_message: options.only ?? null,
   });
-  if (error) throw new Error("outbox unavailable");
+  if (error) {
+    console.error("[outbox unavailable]", error.code, error.message, error.hint ?? "");
+    throw new Error("outbox unavailable");
+  }
   const claimed = (data ?? []) as Claimed[];
   const senders = new Map<string, { config: SenderConfig; t: ReturnType<typeof transport> } | null>();
   const done = (id: string, ok: boolean, failure: string | null, external: string | null) =>

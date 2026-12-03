@@ -250,7 +250,10 @@ export async function deliverPayload(p: GuestMailPayload, files: Files = new Map
 export async function deliverGuestMail(options: { max?: number } = {}) {
   if (!mailConfigured()) return { sent: 0, failed: 0, skipped: "RESEND_API_KEY missing" };
   const { data, error } = await admin().rpc("pms_service_guest_mail_claim", { max_items: options.max ?? 20 });
-  if (error) throw new Error("guest mail queue unavailable");
+  if (error) {
+    console.error("[guest mail queue unavailable]", error.code, error.message, error.hint ?? "");
+    throw new Error("guest mail queue unavailable");
+  }
   const claimed = (data ?? []) as GuestMailPayload[];
   const files: Files = new Map();
   let sent = 0,
