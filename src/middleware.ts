@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { supabasePublicConfig } from "@/lib/cala/config";
-import { getSession } from "@/lib/auth";
 import type { Database } from "@/cala/infrastructure/db/database.types";
-import type { SupabaseClient } from "@supabase/supabase-js";
-export default async function proxy(request: NextRequest) {
+// Edge middleware (not Next 16 `proxy.ts`): `proxy` is Node-only, and OpenNext
+// for Cloudflare Workers only supports the edge runtime reliably. Keep this file
+// free of Node/Prisma imports.
+export default async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname,
     locales = ["es", "en"];
   const requestHeaders = new Headers(request.headers);
@@ -23,7 +24,7 @@ export default async function proxy(request: NextRequest) {
     /^\/(admin(?:\/|$)|api\/(?:cala|admin)(?:\/|$)|uploads\/)/.test(path);
   const publicCalendar = /^\/cala\/disponibilidad\/[a-f0-9]{64}\/?$/.test(path);
   let response = NextResponse.next({ request: { headers: requestHeaders } });
-  let requestClient: SupabaseClient<Database> | undefined;
+  let signedIn = false;
   const { url, key } = supabasePublicConfig();
   if (privatePath && url && key) {
     const client = createServerClient<Database>(url, key, {
@@ -44,20 +45,22 @@ export default async function proxy(request: NextRequest) {
         },
       },
     });
-    requestClient = client;
     try {
-      await client.auth.getClaims();
+      const { data } = await client.auth.getClaims();
+      signedIn = Boolean(data?.claims?.sub);
     } catch {
       /* Routes verify getUser and active membership. */
     }
   }
-  if (path.startsWith("/uploads/") && !(await getSession(requestClient))) {
+  // Legacy uploads now live in Cloudinary; /uploads/ only answers signed-in users
+  // (the routes behind it still verify CALA membership).
+  if (path.startsWith("/uploads/") && !signedIn) {
     const denied = new NextResponse("Unauthorized", { status: 401 });
     for (const cookie of response.cookies.getAll()) denied.cookies.set(cookie);
     return denied;
   }
   if (path.startsWith("/admin") || publicCalendar) {
-    const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+    const nonce = btoa(crypto.randomUUID());
     const policy = [
       "default-src 'self'",
       `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
