@@ -7,6 +7,11 @@
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true,
+  // Dominio propio: Cloudflare crea el DNS y el certificado HTTPS.
+  "routes": [
+    { "pattern": "www.casacaballosonador.com", "custom_domain": true },
+    { "pattern": "casacaballosonador.com", "custom_domain": true }
+  ],
   "preview_urls": false,
   "assets": {
     "directory": ".open-next/assets",
@@ -62,7 +67,7 @@
   "vars": {
     "DATA_BACKEND": "supabase",
     "CALA_PUBLIC_ORIGIN": "https://www.casacaballosonador.com",
-    // Pásalo a "true" cuando el dominio apunte aquí y apagues cron-job.org.
-    "CRONS_ACTIVE": "false"
+    // Tareas programadas activas (cron-job.org queda en desuso).
+    "CRONS_ACTIVE": "true"
   }
 }
