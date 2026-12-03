@@ -26,7 +26,8 @@ export async function GET() {
       },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch {
+  } catch (error) {
+    console.error("[api/lodgings]", error);
     return NextResponse.json(
       { error: "No se pudo cargar el catálogo. Inténtalo de nuevo." },
       { status: 503 },

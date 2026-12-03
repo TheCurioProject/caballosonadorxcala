@@ -51,7 +51,8 @@ export async function GET() {
       },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch {
+  } catch (error) {
+    console.error("[api/availability/overview]", error);
     return NextResponse.json({ error: "No se pudo consultar la disponibilidad." }, { status: 503 });
   }
 }
