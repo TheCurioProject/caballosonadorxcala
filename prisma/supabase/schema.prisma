@@ -1,7 +1,7 @@
 generator client {
   provider = "prisma-client-js"
-  output = "../../src/generated/site-postgres"
-  previewFeatures = ["multiSchema"]
+  output = "../../node_modules/@cala/site-postgres"
+  previewFeatures = ["multiSchema", "driverAdapters"]
 }
 
 datasource db {

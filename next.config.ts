@@ -11,7 +11,9 @@ const nextConfig: NextConfig = {
   trailingSlash: true,
   compress: true,
   allowedDevOrigins: ['localhost', '127.0.0.1'],
-  serverExternalPackages: ['@prisma/client', 'prisma', 'node-ical'],
+  // Prisma/pg stay outside the webpack bundle so the Cloudflare build (OpenNext)
+  // picks their workerd builds (WebAssembly engine, Workers sockets).
+  serverExternalPackages: ['@prisma/client', '.prisma/client', '@cala/site-postgres', '@prisma/adapter-pg', 'pg', 'prisma', 'node-ical'],
   images: {
     unoptimized: true,
     remotePatterns: [

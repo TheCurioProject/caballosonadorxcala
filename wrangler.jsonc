@@ -1,0 +1,57 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Sitio público + CALA en Cloudflare Workers (plan Workers Paid).
+  // Guía paso a paso: deploy/cloudflare/README.md
+  "name": "caballosonador",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "limits": {
+    // CPU por petición (ms). El plan pagado permite hasta 300 000; 30 s sobra.
+    "cpu_ms": 30000
+  },
+  "services": [
+    // Auto-referencia que OpenNext usa para revalidar páginas en segundo plano.
+    { "binding": "WORKER_SELF_REFERENCE", "service": "caballosonador" }
+  ],
+  "r2_buckets": [
+    { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "caballosonador-cache" }
+  ],
+  "d1_databases": [
+    {
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "caballosonador-tags",
+      // Lo rellena `npm run cf:setup` (crea la base D1 la primera vez).
+      "database_id": "6da60762-4560-4040-8698-3ad377b6cab0"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DOQueueHandler"] }
+  ],
+  "triggers": {
+    // Reemplazan a cron-job.org (ver cloudflare/worker.ts):
+    //   cada 10 min → correos a huéspedes + liberar reservas web sin pagar
+    //   cada 15 min → sincronizar calendarios iCal
+    "crons": ["*/10 * * * *", "*/15 * * * *"]
+  },
+  "vars": {
+    "DATA_BACKEND": "supabase",
+    "CALA_PUBLIC_ORIGIN": "https://www.casacaballosonador.com",
+    // Pásalo a "true" cuando el dominio apunte aquí y apagues cron-job.org.
+    "CRONS_ACTIVE": "false"
+  }
+}

@@ -188,7 +188,7 @@ async function run() {
     );
   if (!process.env.SUPABASE_DIRECT_URL?.startsWith("postgres"))
     throw new SafeError("Set SUPABASE_DIRECT_URL locally.");
-  const generated = await import("../src/generated/site-postgres/index.js");
+  const generated = await import("@cala/site-postgres");
   const PrismaClient = generated.PrismaClient || generated.default.PrismaClient;
   const client = new PrismaClient({
     datasources: { db: { url: process.env.SUPABASE_DIRECT_URL } },

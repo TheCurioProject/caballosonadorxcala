@@ -83,3 +83,11 @@ casa_del_caballo_so_ador.tsx.txt
 /.supabase-migration/
 /test-results/
 /playwright-report/
+
+# cloudflare (OpenNext / wrangler)
+/.open-next/
+/.wrangler/
+.dev.vars*
+
+/cloudflare/yoga.wasm
+/cloudflare/yoga.generated.ts

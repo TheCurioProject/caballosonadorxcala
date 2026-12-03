@@ -130,7 +130,7 @@ async function run() {
       throw new SafeError(
         "Set SUPABASE_DIRECT_URL to the migration owner connection",
       );
-    const generated = await import("../src/generated/site-postgres/index.js");
+    const generated = await import("@cala/site-postgres");
     const PrismaClient =
       generated.PrismaClient || generated.default.PrismaClient;
     const client = new PrismaClient({

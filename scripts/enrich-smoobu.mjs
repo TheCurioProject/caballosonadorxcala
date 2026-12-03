@@ -31,7 +31,7 @@ async function run() {
     );
     return;
   }
-  const generated = await import("../src/generated/site-postgres/index.js");
+  const generated = await import("@cala/site-postgres");
   const PrismaClient = generated.PrismaClient || generated.default.PrismaClient;
   const db = new PrismaClient({
     datasources: { db: { url: process.env.SUPABASE_DIRECT_URL } },

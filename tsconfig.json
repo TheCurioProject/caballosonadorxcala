@@ -39,6 +39,9 @@
   "exclude": [
     "node_modules",
     "src/app/_admin",
-    "src/app/_api"
+    "src/app/_api",
+    "cloudflare",
+    ".open-next",
+    ".wrangler"
   ]
 }
