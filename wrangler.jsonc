@@ -37,7 +37,13 @@
   "hyperdrive": [
     // Conexión a Supabase (session pooler) con la caché de Hyperdrive apagada:
     // disponibilidad y precios siempre al momento. Ver src/lib/prisma.ts.
-    { "binding": "HYPERDRIVE", "id": "dfbe6c26e5a845c4b6ec0e72e655304b" }
+    {
+      "binding": "HYPERDRIVE",
+      "id": "dfbe6c26e5a845c4b6ec0e72e655304b",
+      // Solo para herramientas locales (OpenNext arranca un entorno local al
+      // publicar); en producción se usa la conexión real de Hyperdrive.
+      "localConnectionString": "postgresql://local:local@127.0.0.1:5432/local"
+    }
   ],
   "durable_objects": {
     "bindings": [
