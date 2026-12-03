@@ -161,10 +161,11 @@ quita el dominio, y borra o deja pausados los proyectos.
   WebAssembly, con un cliente por petición (`src/lib/prisma.ts`). El cliente
   de Supabase se genera en `node_modules/@cala/site-postgres`. En Cloudflare
   solo corre el modo Supabase (no el MySQL viejo).
-- **Hyperdrive (opcional, más rápido):** crea uno apuntando a la conexión
-  *Session pooler* (puerto 5432) de Supabase y añade a `wrangler.jsonc`
-  `"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id>" }]`. El código lo
-  usa solo si existe.
+- **Hyperdrive (obligatorio):** `pg` directo desde el Worker a Supabase corta
+  la conexión ("Connection terminated unexpectedly"), así que la base se usa
+  a través de Hyperdrive `caballosonador-db` (session pooler, puerto 5432,
+  **caché apagada**). Si cambias la contraseña de la base:
+  `npx wrangler hyperdrive update dfbe6c26e5a845c4b6ec0e72e655304b --connection-string="postgres://…"`.
 - **Facturas PDF:** `scripts/cloudflare-prepare.mjs` extrae el WebAssembly
   de yoga-layout porque Workers no permite compilarlo al vuelo;
   `cloudflare/worker.ts` se lo entrega ya compilado.

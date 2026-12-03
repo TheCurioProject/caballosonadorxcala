@@ -34,6 +34,11 @@
       "database_id": "6da60762-4560-4040-8698-3ad377b6cab0"
     }
   ],
+  "hyperdrive": [
+    // Conexión a Supabase (session pooler) con la caché de Hyperdrive apagada:
+    // disponibilidad y precios siempre al momento. Ver src/lib/prisma.ts.
+    { "binding": "HYPERDRIVE", "id": "dfbe6c26e5a845c4b6ec0e72e655304b" }
+  ],
   "durable_objects": {
     "bindings": [
       { "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }
