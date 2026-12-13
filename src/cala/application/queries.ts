@@ -59,6 +59,9 @@ export function snapshot(
             )),
       )
     : [];
+  // Reservation notes ("Room needs a crib…") are operational, not guest
+  // PII: housekeeping (operations.write) must read them too.
+  const canReadNotes = has("guest.pii.read") || has("operations.write");
   const currentUser = s.users.find((u) => u.id === actor.userId)!;
   const team = s.memberships.filter((x) => x.organizationId === org);
   return {
@@ -101,7 +104,7 @@ export function snapshot(
     reservations: has("reservation.read")
       ? relevantReservations.map((r) => ({
           ...r,
-          notes: has("guest.pii.read") ? r.notes : "",
+          notes: canReadNotes ? r.notes : "",
           totalMinor: has("finance.read") ? r.totalMinor : 0,
         }))
       : [],
@@ -110,7 +113,7 @@ export function snapshot(
           ...t,
           reservation: t.reservation && {
             ...t.reservation,
-            notes: has("guest.pii.read") ? t.reservation.notes : "",
+            notes: canReadNotes ? t.reservation.notes : "",
             totalMinor: has("finance.read") ? t.reservation.totalMinor : 0,
           },
         }))

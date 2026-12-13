@@ -146,7 +146,8 @@ export async function supabaseSnapshot(
   const privateNotes = new Map<string, string>();
   if (
     permissions.includes("reservation.read") &&
-    permissions.includes("guest.pii.read")
+    (permissions.includes("guest.pii.read") ||
+      permissions.includes("operations.write"))
   ) {
     const rows = await Promise.all(
       propertyRows.map((property) =>
