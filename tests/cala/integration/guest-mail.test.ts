@@ -191,3 +191,51 @@ test("host can skip, restore, send now (once) and send manually", async () => {
   );
   expect(left.rows[0].n).toBe(0);
 });
+
+test("an automatic translation keeps its original's moment and both e-mails go to every guest", async () => {
+  await as(ids.user);
+  const departure = { ...template, name: "Salida", trigger: "departure", offsetDays: 0, sendTime: "09:00" };
+  const original = (await command(departure)) as { id: string };
+  // A translation in the same language or of a translation is refused.
+  await expect(command({ ...departure, translationOf: original.id })).rejects.toThrow(/SAME_LANGUAGE/);
+  const translation = (await command({
+    ...departure,
+    locale: "en",
+    name: "Departure",
+    subject: "Your departure",
+    trigger: "arrival",
+    offsetDays: -5,
+    translationOf: original.id,
+  })) as { id: string };
+  await expect(
+    command({ ...departure, locale: "en", name: "Again", translationOf: original.id }),
+  ).rejects.toThrow(/TRANSLATION_EXISTS/);
+  await expect(
+    command({ ...departure, locale: "es", name: "x", translationOf: translation.id }),
+  ).rejects.toThrow(/NOT_FOUND/);
+  const moment = async (id: string) =>
+    (
+      await db.query<Record<string, any>>(
+        "select trigger,offset_days,send_time::text,auto_send,translation_of from public.message_templates where id=$1",
+        [id],
+      )
+    ).rows[0];
+  // The translation takes the original's moment, whatever it was sent with.
+  expect(await moment(translation.id)).toMatchObject({ trigger: "departure", offset_days: 0, send_time: "09:00:00", translation_of: original.id });
+  // Editing the original moves its translation too.
+  const v = (await db.query<{ version: number }>("select version from public.message_templates where id=$1", [original.id])).rows[0].version;
+  await command({ ...departure, id: original.id, version: v, offsetDays: 1, sendTime: "08:30" });
+  expect(await moment(translation.id)).toMatchObject({ offset_days: 1, send_time: "08:30:00" });
+  // Both are scheduled for every stay: the Spanish guest gets the English copy and vice versa.
+  const { upcoming } = await guestMail({ type: "state" });
+  const of = (tid: string) => upcoming.filter((x: any) => x.templateId === tid).map((x: any) => x.reservationId).sort();
+  expect(of(translation.id)).toEqual(of(original.id));
+  expect(of(original.id)).toContain(ids.resEn);
+  const o = upcoming.find((x: any) => x.templateId === original.id && x.reservationId === ids.resLater);
+  const tr = upcoming.find((x: any) => x.templateId === translation.id && x.reservationId === ids.resLater);
+  expect(new Date(tr.dueAt).getTime() - new Date(o.dueAt).getTime()).toBe(60000);
+  // Deleting the original deletes its translation.
+  const v2 = (await db.query<{ version: number }>("select version from public.message_templates where id=$1", [original.id])).rows[0].version;
+  await command({ type: "template.delete", id: original.id, version: v2 });
+  expect(await moment(translation.id)).toBeUndefined();
+});

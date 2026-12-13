@@ -120,8 +120,8 @@ export function AvailabilityOverview({
         <h3 className="text-3xl md:text-4xl font-serif text-[#23211F] leading-tight">{isEn ? "Book your stay" : "Reserva tu estancia"}</h3>
         <p className="text-gray-500 mt-2 md:mt-3 leading-relaxed text-sm md:text-base max-w-2xl">
           {isEn
-            ? "Check at a glance which rooms and dates are free. Next, tell us how many you are and for how long, and we will suggest the best rooms for your group."
-            : "Consulta de un vistazo qué habitaciones y fechas están libres. Después dinos cuántos son y cuántas noches, y te recomendaremos las mejores habitaciones para tu grupo."}
+            ? "Check at a glance which rooms and dates are free. Next, choose your check-in and check-out and tell us how many you are, and we will suggest the best rooms for your group."
+            : "Consulta de un vistazo qué habitaciones y fechas están libres. Después elige tu llegada y tu salida y dinos cuántos son, y te recomendaremos las mejores habitaciones para tu grupo."}
         </p>
       </header>
 

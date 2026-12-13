@@ -165,6 +165,7 @@
   "services": {
     "subtitle": "Everything You'll Enjoy",
     "title": "During Your Stay",
+    "moreDetails": "View more details",
     "explore": "View Details",
     "mobileInstruction": "Swipe to explore",
     "desktopInstruction": "Use arrows to explore",

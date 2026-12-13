@@ -539,7 +539,6 @@ export const catalog: Record<string, string> = {
   "Usa «Nueva propiedad» para registrarla.": "Use «New property» to register it.",
   "Tipos de alojamiento": "Accommodation types",
   "Llegada · salida": "Check-in · check-out",
-  "Datos de la propiedad": "Property details",
   "Lo mismo que registras al crear una propiedad. Los cambios se guardan en la base de datos de CALA.":
     "The same details you register when creating a property. Changes are saved to CALA's database.",
   "Guardar propiedad": "Save property",

@@ -112,8 +112,41 @@ export function hospitalityCommand(c: Context, cmd: Command) {
       "Elige cuándo se envía (reserva, llegada o salida) para el envío automático.",
     );
     for (const b of value.buttons) validateTemplate(b.url);
+    // Automatic translations leave together with their original.
+    const sourceId = old?.translationOf ?? cmd.translationOf;
+    if (sourceId) {
+      const source = s.messageTemplates.find(
+        (x) => x.id === sourceId && x.propertyId === cmd.propertyId && !x.translationOf,
+      );
+      invariant(source, "NOT_FOUND", "Plantilla no encontrada.", 404);
+      invariant(source.locale !== value.locale, "SAME_LANGUAGE", "La traducción debe estar en otro idioma que la plantilla original.");
+      invariant(
+        !s.messageTemplates.some((x) => x.translationOf === source.id && x.id !== value.id),
+        "TRANSLATION_EXISTS",
+        "Esta plantilla ya tiene una traducción.",
+        409,
+      );
+      Object.assign(value, {
+        translationOf: source.id,
+        trigger: source.trigger,
+        offsetDays: source.offsetDays,
+        sendTime: source.sendTime ?? "10:00",
+        autoSend: source.autoSend ?? false,
+        documentIds: [...(source.documentIds ?? [])],
+      });
+    }
     if (old) Object.assign(old, value);
     else s.messageTemplates.push(value);
+    if (!sourceId)
+      for (const x of s.messageTemplates)
+        if (x.translationOf === value.id)
+          Object.assign(x, {
+            trigger: value.trigger,
+            offsetDays: value.offsetDays,
+            sendTime: value.sendTime,
+            autoSend: value.autoSend,
+            documentIds: [...value.documentIds],
+          });
     audit(c, cmd.organizationId, cmd.propertyId, cmd.type, value.id);
     return result(value.id, "Plantilla guardada");
   }
@@ -123,7 +156,9 @@ export function hospitalityCommand(c: Context, cmd: Command) {
     );
     invariant(old, "NOT_FOUND", "Plantilla no encontrada.", 404);
     checkVersion(old.version, cmd.version);
-    s.messageTemplates = s.messageTemplates.filter((x) => x.id !== old.id);
+    s.messageTemplates = s.messageTemplates.filter(
+      (x) => x.id !== old.id && x.translationOf !== old.id,
+    );
     audit(c, cmd.organizationId, cmd.propertyId, cmd.type, old.id);
     return result(old.id, "Plantilla eliminada");
   }

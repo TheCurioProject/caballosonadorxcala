@@ -39,8 +39,10 @@ export function validGuest(name: unknown, email: unknown, phone: unknown) {
     (phone === undefined || phone === null || (typeof phone === 'string' && phone.length <= 50));
 }
 
-export type CatalogItem = { id: number; name: string; price: number; isActive: boolean };
-export type VerifiedItem = { type: string; name: string; quantity: number; unitPrice: number; price: number; details: string | null };
+/** `totalFor` prices a whole group at once (tours with a group price); otherwise price × quantity. */
+export type CatalogItem = { id: number; name: string; price: number; isActive: boolean; totalFor?: (quantity: number) => number };
+/** `flat`: `price` is a group total, not unitPrice × quantity (charge it as one line). */
+export type VerifiedItem = { type: string; name: string; quantity: number; unitPrice: number; price: number; details: string | null; flat?: boolean };
 
 export function verifyAddon(addon: { type?: unknown; quantity?: unknown; details?: unknown }, food: CatalogItem[], tours: CatalogItem[]): VerifiedItem {
   if (typeof addon.type !== 'string' || addon.type.length > 50) throw new Error('INVALID_ADDON');
@@ -50,8 +52,14 @@ export function verifyAddon(addon: { type?: unknown; quantity?: unknown; details
   const quantity = addon.quantity ?? 1;
   if (!item || !Number.isFinite(item.price) || item.price < 0 || typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > 366) throw new Error('INVALID_ADDON');
   if (addon.details != null && (typeof addon.details !== 'string' || addon.details.length > 10000)) throw new Error('INVALID_ADDON');
+  const details = typeof addon.details === 'string' ? addon.details : null;
+  if (item.totalFor) {
+    const total = Math.round(item.totalFor(quantity) * 100) / 100;
+    if (!Number.isFinite(total) || total < 0) throw new Error('INVALID_ADDON');
+    return { type: addon.type, name: item.name, quantity, unitPrice: Math.round((total / quantity) * 100) / 100, price: total, details, flat: true };
+  }
   const unitPrice = Math.round(item.price * 100) / 100;
-  return { type: addon.type, name: item.name, quantity, unitPrice, price: Math.round(unitPrice * quantity * 100) / 100, details: typeof addon.details === 'string' ? addon.details : null };
+  return { type: addon.type, name: item.name, quantity, unitPrice, price: Math.round(unitPrice * quantity * 100) / 100, details };
 }
 
 export function validateAddonDates(addons: VerifiedItem[], checkIn: string, checkOut: string) {

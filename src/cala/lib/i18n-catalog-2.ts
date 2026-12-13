@@ -368,7 +368,6 @@ export const catalog2: Record<string, string> = {
   Nueva: "New",
 
   // Assistant / onboarding
-  "Mi organización": "My organization",
   "No pudimos preparar tu espacio.": "We couldn't prepare your workspace.",
   "Omitir tutorial": "Skip tutorial",
   "VISTA GUIADA": "GUIDED TOUR",
@@ -741,8 +740,8 @@ export const catalog2: Record<string, string> = {
   "Crea tu cuenta CALA": "Create your CALA account",
   "Usa la cuenta autorizada para este alojamiento.":
     "Use the account authorized for this property.",
-  "Regístrate para acceder al panel de Casa Caballo Soñador.":
-    "Sign up to access the Casa Caballo Soñador dashboard.",
+  "Regístrate para acceder a tu panel de CALA.":
+    "Sign up to access your CALA dashboard.",
   "Nombre (opcional)": "Name (optional)",
   "correo@ejemplo.com": "email@example.com",
   "Mínimo 8 caracteres": "At least 8 characters",
@@ -828,41 +827,12 @@ export const catalog2: Record<string, string> = {
   ". Conéctate para confirmar cambios.": ". Go online to confirm changes.",
   "Guía de funciones": "Function guide",
   "Cada sección explicada en pasos cortos.": "Every section explained in short steps.",
-  Tutorial: "Tutorial",
-  "Conoce la interfaz, Ajustes y herramientas.": "Learn the interface, Settings and tools.",
   "Primeros pasos": "First steps",
   "Configura una propiedad paso a paso.": "Set up a property step by step.",
-  "1 · TU ESPACIO": "1 · YOUR WORKSPACE",
-  "Bienvenido a una forma más tranquila de operar.": "Welcome to a calmer way to operate.",
-  "Inicio reúne el estado del día y te muestra lo importante en el momento correcto, sin perder de vista la hospitalidad.":
-    "Home brings together the state of the day and shows what matters at the right moment, without losing sight of hospitality.",
-  "Estado del día": "State of the day",
-  "Llegadas y salidas": "Arrivals and departures",
-  "Alertas operativas": "Operational alerts",
-  "2 · NAVEGACIÓN": "2 · NAVIGATION",
-  "Muévete por la operación sin perder contexto.": "Move through operations without losing context.",
-  "La navegación agrupa calendario, reservas, inventario y operación. Los datos de cada huésped viven dentro de su reserva. En móvil, las acciones principales permanecen siempre a la mano.":
-    "Navigation groups calendar, reservations, inventory and operations. Each guest's details live inside their reservation. On mobile, the main actions are always at hand.",
   Operación: "Operations",
-  "Inventario y tareas": "Inventory and tasks",
-  "3 · BÚSQUEDA Y ACTIVIDAD": "3 · SEARCH AND ACTIVITY",
-  "Encuentra y atiende lo importante más rápido.": "Find and handle what matters faster.",
-  "Usa la búsqueda global para saltar a cualquier área, consulta el Activity Center para seguir procesos y abre la Guía de funciones del Asistente CALA cuando tengas dudas.":
-    "Use global search to jump anywhere, check the Activity Center to follow processes and open the CALA Assistant's Function guide whenever you have questions.",
-  "Accesos rápidos": "Shortcuts",
   "Asistente CALA": "CALA Assistant",
-  "4 · AJUSTES": "4 · SETTINGS",
-  "Adapta CALA a tu equipo y forma de trabajar.": "Adapt CALA to your team and way of working.",
   "Cambia el idioma con ES/EN en la barra superior. Desde Configuración eliges tema, densidad y tamaño de texto; en Equipo y permisos gestionas a tu equipo.":
     "Switch language with ES/EN in the top bar. In Settings you choose theme, density and text size; in Team & permissions you manage your team.",
-  "Ajustes y equipo": "Settings and team",
-  "Idioma y tamaño de texto": "Language and text size",
-  "5 · SIGUIENTE PASO": "5 · NEXT STEP",
-  "Prepara el hogar de tu operación.": "Prepare your operation's home.",
-  "Al continuar abrirás Primeros pasos: un recorrido guardado para configurar tu propiedad, inventario, horarios y tarifa inicial.":
-    "Continuing opens First steps: a saved walkthrough to set up your property, inventory, schedules and initial rate.",
-  "Inventario y horarios": "Inventory and schedules",
-  "Tarifa inicial": "Initial rate",
   Anterior: "Previous",
   Siguiente: "Next",
   Continuar: "Continue",

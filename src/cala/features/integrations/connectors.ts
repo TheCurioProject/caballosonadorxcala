@@ -1,8 +1,29 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { uiLocale } from "@/cala/lib/format";
+import type { Snapshot } from "@/cala/domain/model";
 
 export type ConnectorProvider = "airbnb" | "booking" | "vrbo" | "expedia" | "other";
+
+export function calendarUnits(data: Pick<Snapshot, "currentPropertyId" | "units" | "inventoryTypes">) {
+  const types = new Map(
+    data.inventoryTypes
+      .filter((type) => type.propertyId === data.currentPropertyId && type.active)
+      .map((type) => [type.id, type.name]),
+  );
+  const units = data.units.filter((unit) => unit.propertyId === data.currentPropertyId);
+  const names = new Map(units.map((unit) => [unit.id, unit.name]));
+  return units
+    .filter((unit) => unit.active && types.has(unit.inventoryTypeId))
+    .map((unit) => {
+      const parent = unit.parentUnitId ? names.get(unit.parentUnitId) : undefined;
+      const type = types.get(unit.inventoryTypeId);
+      return {
+        id: unit.id,
+        label: [unit.name, parent ?? (type === unit.name ? undefined : type)].filter(Boolean).join(" · "),
+      };
+    });
+}
 
 export interface CalendarLinkState {
   id: string;
@@ -41,8 +62,8 @@ export interface ConnectorState {
   inbox: { localPart: string; address?: string; createdAt: string } | null;
   emails: InboundEmail[];
   outbound: { sent: number; failed: number; lastSentAt: string | null };
-  mail: { apiKey: boolean; receiving: boolean; webhook: boolean; domain: string | null; suggestions: string[] };
-  webhookUrl: string;
+  /** Whether CALA can receive e-mail at all (set up by CALA's team, never by the customer). */
+  mail: { ready: boolean };
   /** Host mailbox CALA sends replies from (null: replies are copied and sent in the OTA). */
   sender: MailSender | null;
 }
@@ -143,7 +164,7 @@ export interface OtaGuide {
   urlExample: string;
   note?: string;
   /** Domains that send this OTA's guest-message e-mails. */
-  mailDomain: string;
+  mailDomains: string[];
   /** Where the host answers guests when the e-mail has no direct thread link. */
   inbox: string;
 }
@@ -167,7 +188,7 @@ export const otaGuides: Record<ConnectorProvider, OtaGuide> = {
       "Ponle de nombre «CALA» y pulsa «Importar calendario».",
     ],
     urlExample: "https://www.airbnb.com/calendar/ical/12345678.ics?s=…",
-    mailDomain: "airbnb.com",
+    mailDomains: ["airbnb.com"],
     inbox: "https://www.airbnb.com/hosting/inbox",
   },
   booking: {
@@ -188,7 +209,7 @@ export const otaGuides: Record<ConnectorProvider, OtaGuide> = {
     ],
     urlExample: "https://ical.booking.com/v1/export?t=…",
     note: "Booking.com solo permite sincronizar por iCal en habitaciones con una unidad disponible.",
-    mailDomain: "booking.com",
+    mailDomains: ["booking.com"],
     inbox: "https://admin.booking.com",
   },
   vrbo: {
@@ -207,7 +228,7 @@ export const otaGuides: Record<ConnectorProvider, OtaGuide> = {
       "Pega el enlace de CALA, ponle de nombre «CALA» y guarda.",
     ],
     urlExample: "https://www.vrbo.com/icalendar/…ics",
-    mailDomain: "vrbo.com",
+    mailDomains: ["vrbo.com", "homeaway.com"],
     inbox: "https://www.vrbo.com/p",
   },
   expedia: {
@@ -224,7 +245,7 @@ export const otaGuides: Record<ConnectorProvider, OtaGuide> = {
     importSteps: ["En la misma pantalla, pega el enlace de CALA en «Importar calendario» y guarda."],
     urlExample: "https://…expedia…/calendar.ics",
     note: "Expedia solo ofrece iCal en alquileres vacacionales; los hoteles necesitan un channel manager certificado.",
-    mailDomain: "expedia.com",
+    mailDomains: ["expedia.com", "expediamail.com", "expediapartnercentral.com"],
     inbox: "https://apps.expediapartnercentral.com",
   },
   other: {
@@ -239,7 +260,7 @@ export const otaGuides: Record<ConnectorProvider, OtaGuide> = {
     ],
     importSteps: ["En la misma plataforma, busca «Importar calendario» y pega el enlace de CALA."],
     urlExample: "https://…/calendar.ics",
-    mailDomain: "",
+    mailDomains: [],
     inbox: "",
   },
 };

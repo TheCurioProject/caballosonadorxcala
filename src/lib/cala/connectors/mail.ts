@@ -11,17 +11,21 @@ const resend = () => new Resend(process.env.RESEND_API_KEY);
 const admin = () => untyped(supabaseAdminClient());
 
 async function storedSettings(): Promise<MailSettings> {
-  const { data } = await admin().rpc("pms_service_mail_settings");
+  const { data, error } = await admin().rpc("pms_service_mail_settings");
+  if (error) throw new Error("mail settings unavailable");
   return (data ?? {}) as MailSettings;
 }
 
 /**
  * The relay only needs RESEND_API_KEY (already used for sign-up codes). The
- * receiving domain and the webhook secret are saved by the assistant in the
- * database; env vars still override them if present.
+ * receiving domain and the webhook secret are saved from CALA's own team panel
+ * (/cala/equipo/ → Sistema); env vars still override them if present.
  */
-export async function mailSetup() {
-  const saved = await storedSettings().catch(() => ({}) as MailSettings);
+export async function mailSetup(strict = false) {
+  const saved = await storedSettings().catch((error) => {
+    if (strict && !(process.env.CALA_INBOUND_DOMAIN && process.env.RESEND_WEBHOOK_SECRET)) throw error;
+    return {} as MailSettings;
+  });
   const domain = (process.env.CALA_INBOUND_DOMAIN || saved.domain || "").trim().toLowerCase();
   const secret = (process.env.RESEND_WEBHOOK_SECRET || saved.webhookSecret || "").trim();
   return {
@@ -37,13 +41,45 @@ export async function mailReady() {
   return s.apiKey && s.receiving && s.webhook;
 }
 
-/** Domains of the Resend account that can receive e-mail (custom MX domains). */
-export async function receivingDomains() {
-  const { data, error } = await resend().domains.list();
+export type ReceivingDomain = { name: string; receiving: boolean; verified: boolean };
+/** What CALA's team sees about receiving mail. Never sent to a customer. */
+export type Reception = {
+  apiKey: boolean;
+  ready: boolean;
+  domain: string | null;
+  domains: ReceivingDomain[];
+  webhook: boolean;
+  error: string | null;
+};
+
+/** Domains of the Resend account and whether their receiving record (MX) is verified. */
+async function accountDomains(): Promise<ReceivingDomain[]> {
+  const r = resend();
+  const { data, error } = await r.domains.list();
   if (error) throw keyError(error.message);
-  return (data?.data ?? [])
-    .filter((d) => d.capabilities?.receiving === "enabled")
-    .map((d) => d.name.toLowerCase());
+  return Promise.all(
+    (data?.data ?? []).map(async (d) => {
+      const receiving = d.capabilities?.receiving === "enabled";
+      if (!receiving) return { name: d.name.toLowerCase(), receiving, verified: false };
+      const { data: detail } = await r.domains.get(d.id);
+      const mx = detail?.records?.find((x) => x.record === "Receiving");
+      return { name: d.name.toLowerCase(), receiving, verified: (mx?.status ?? d.status) === "verified" };
+    }),
+  );
+}
+
+export async function reception(endpoint: string): Promise<Reception> {
+  const s = await mailSetup();
+  const base = { apiKey: s.apiKey, ready: s.apiKey && s.receiving && s.webhook, domain: s.domain || null };
+  if (!s.apiKey) return { ...base, domains: [], webhook: false, error: null };
+  try {
+    const [domains, hooks] = await Promise.all([accountDomains(), resend().webhooks.list()]);
+    if (hooks.error) throw keyError(hooks.error.message);
+    const webhook = (hooks.data?.data ?? []).some((h) => h.endpoint === endpoint && h.status === "enabled");
+    return { ...base, domains, webhook: s.webhook && webhook, error: null };
+  } catch (error) {
+    return { ...base, domains: [], webhook: s.webhook, error: error instanceof DomainError ? error.message : "No pudimos consultar Resend." };
+  }
 }
 
 function keyError(message: string) {
@@ -57,29 +93,27 @@ function keyError(message: string) {
 }
 
 /**
- * One-click setup: saves the receiving domain and creates (or recreates) the
- * webhook that points to this site, keeping its signing secret.
+ * Saves the receiving domain and creates (or recreates) the webhook that points
+ * to this site, keeping its signing secret. CALA's team only.
  */
 export async function configureMail(rawDomain: string, endpoint: string) {
   if (!process.env.RESEND_API_KEY?.trim())
-    throw new DomainError("RESEND_KEY", "Falta RESEND_API_KEY en Vercel.", 422);
+    throw new DomainError("RESEND_KEY", "Falta RESEND_API_KEY en el Worker de Cloudflare.", 422);
+  if (!endpoint.startsWith("https://"))
+    throw new DomainError("INVALID_SITE", "Esto se conecta desde el sitio publicado: CALA_SITE_URL debe empezar por https://", 422);
   const domain = rawDomain.trim().toLowerCase().replace(/^.*@/, "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain))
-    throw new DomainError("INVALID_DOMAIN", "Pega la dirección de recepción de Resend, por ejemplo algo@abcd1234.resend.app.", 422);
-  if (!domain.endsWith(".resend.app")) {
-    const domains = await receivingDomains();
-    if (!domains.includes(domain))
-      throw new DomainError(
-        "DOMAIN_NOT_RECEIVING",
-        `«${domain}» no tiene la recepción activada en Resend. Usa tu dirección .resend.app o activa Receiving en ese dominio.`,
-        422,
-      );
-  }
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) throw new DomainError("INVALID_DOMAIN", "Escribe un dominio, por ejemplo inbox.calapms.com.", 422);
+  // Customers see this domain in their address: Resend's own one is not offered.
+  if (domain.endsWith(".resend.app"))
+    throw new DomainError("INVALID_DOMAIN", "Usa un dominio de CALA: los clientes verán esta dirección.", 422);
+  const found = (await accountDomains()).find((d) => d.name === domain);
+  if (!found?.receiving)
+    throw new DomainError("DOMAIN_NOT_RECEIVING", `«${domain}» no tiene la recepción activada en Resend → Domains.`, 422);
+  if (!found.verified)
+    throw new DomainError("DOMAIN_NOT_RECEIVING", `Resend aún no verifica el registro MX de «${domain}». Revísalo en Cloudflare → DNS e inténtalo en unos minutos.`, 422);
   const r = resend();
   const { data: hooks, error: listError } = await r.webhooks.list();
   if (listError) throw keyError(listError.message);
-  for (const hook of hooks?.data ?? [])
-    if ((hook as { endpoint?: string }).endpoint === endpoint) await r.webhooks.remove(hook.id);
   const { data: created, error } = await r.webhooks.create({
     endpoint,
     events: ["email.received"],
@@ -90,11 +124,20 @@ export async function configureMail(rawDomain: string, endpoint: string) {
     new_webhook: created.id,
     new_secret: created.signing_secret,
   });
-  if (saveError) throw new DomainError("SAVE_FAILED", "No se pudo guardar la configuración. Inténtalo de nuevo.", 503);
+  if (saveError) {
+    await r.webhooks.remove(created.id).catch(() => {});
+    throw new DomainError("SAVE_FAILED", "No se pudo guardar la configuración. Inténtalo de nuevo.", 503);
+  }
+  for (const hook of hooks?.data ?? []) {
+    if (hook.endpoint === endpoint && hook.id !== created.id) await r.webhooks.remove(hook.id).catch(() => {});
+  }
   return { domain };
 }
 
 export const inboxAddress = (localPart: string, domain: string) => `${localPart}@${domain}`;
+
+/** For customers: what is missing is CALA's work, never theirs. */
+export const INBOX_NOT_READY = "Estamos terminando de preparar la recepción de mensajes. Inténtalo más tarde o escríbenos desde Soporte.";
 
 /** Subject prefix of the self-test e-mail; the assistant looks for it in the received list. */
 export const SELF_TEST_SUBJECT = "Prueba de conexión de CALA";
@@ -105,39 +148,46 @@ export const SELF_TEST_SUBJECT = "Prueba de conexión de CALA";
  * through Resend receiving, the signed webhook and the database.
  */
 export async function sendSelfTest(to: string) {
-  if (!(await mailReady())) throw new DomainError("MAIL_NOT_READY", "Primero conecta Resend en el paso 1.", 409);
+  if (!(await mailReady())) throw new DomainError("MAIL_NOT_READY", INBOX_NOT_READY, 409);
   const nonce = Math.random().toString(36).slice(2, 8).toUpperCase();
-  const from = process.env.CALA_EMAIL_FROM || "CALA · Casa Caballo Soñador <no-reply@casacaballosonador.com>";
+  const from = process.env.CALA_EMAIL_FROM || "CALA <onboarding@resend.dev>";
   const { error } = await resend().emails.send({
     from,
     to: [to],
     subject: `${SELF_TEST_SUBJECT} · ${nonce}`,
     text: `Correo automático de CALA para comprobar que la bandeja de mensajes recibe correos.\n\nCódigo: ${nonce}`,
   });
-  if (error)
-    throw new DomainError(
-      "SELF_TEST_SEND",
-      `Resend no pudo enviar el correo de prueba: ${error.message}`,
-      502,
-    );
+  if (error) {
+    console.error("[CALA inbox] self-test:", error.message);
+    throw new DomainError("SELF_TEST_SEND", "No pudimos enviar el correo de prueba. Inténtalo de nuevo en unos minutos.", 502);
+  }
   return { nonce, sentAt: new Date().toISOString() };
 }
 
 /** Handles one `email.received` event for any CALA relay address. */
 export async function receiveEmail(event: { email_id: string; to: string[]; received_for?: string[] }) {
-  const { domain } = await mailSetup();
-  const locals = [...(event.received_for ?? []), ...event.to]
+  const { domain } = await mailSetup(true);
+  if (!domain) throw new Error("inbound domain unavailable");
+  // Envelope recipients include forwarding/BCC. The To header is a fallback
+  // for older events that lack the envelope, since it can name another inbox.
+  const locals = (event.received_for?.length ? event.received_for : event.to)
     .map((a) => (/<([^>]+)>/.exec(a)?.[1] ?? a).trim().toLowerCase())
     .filter((a) => a.endsWith("@" + domain))
-    .map((a) => a.split("@")[0].split("+")[0]);
+    .map((a) => a.split("@")[0].split("+")[0])
+    .filter((local) => /^cala-[a-f0-9]{14}$/.test(local));
   const db = admin();
   const results = [];
+  let email;
   for (const localPart of [...new Set(locals)]) {
-    const { data: owner } = await db.rpc("pms_service_inbox_owner", { local: localPart });
+    const { data: owner, error: ownerError } = await db.rpc("pms_service_inbox_owner", { local: localPart });
+    if (ownerError) throw new Error("inbox lookup unavailable");
     if (!owner) continue;
     // Fetching it from Resend also proves the event refers to a real e-mail of this account.
-    const { data: email, error } = await resend().emails.receiving.get(event.email_id);
-    if (error || !email) throw new Error("received e-mail unavailable");
+    if (!email) {
+      const { data, error } = await resend().emails.receiving.get(event.email_id);
+      if (error || !data) throw new Error("received e-mail unavailable");
+      email = data;
+    }
     const parsed = parseInbound({
       from: email.from,
       subject: email.subject,
@@ -154,7 +204,7 @@ export async function receiveEmail(event: { email_id: string; to: string[]; rece
       (email.to ?? [])
         .map((a) => (/<([^>]+)>/.exec(a)?.[1] ?? a).trim().toLowerCase())
         .find((a) => a.includes("@") && !a.endsWith("@" + domain) && !isRelayAddress(a)) ?? null;
-    const { data } = await db.rpc("pms_service_inbound", {
+    const { data, error } = await db.rpc("pms_service_inbound", {
       payload: {
         localPart,
         resendId: event.email_id,
@@ -163,6 +213,8 @@ export async function receiveEmail(event: { email_id: string; to: string[]; rece
         kind: parsed.kind === "bounce" && !parsed.replyTo ? "other" : parsed.kind,
         provider: parsed.provider,
         replyTo: parsed.replyTo,
+        bounceId: parsed.bounceId,
+        bounceMessageId: parsed.bounceMessageId,
         guestName: parsed.guestName,
         externalCode: parsed.externalCode,
         externalUrl: parsed.threadUrl,
@@ -175,6 +227,14 @@ export async function receiveEmail(event: { email_id: string; to: string[]; rece
         to: ownerAddress,
       },
     });
+    if (error) throw new Error("inbound storage unavailable");
+    // Names Airbnb's own e-mails give a booking code, for that stay on the calendar.
+    if (parsed.guestNotice) {
+      const { error: noticeError } = await db.rpc("pms_service_ota_guest", {
+        payload: { localPart, ...parsed.guestNotice },
+      });
+      if (noticeError) throw new Error("guest name storage unavailable");
+    }
     results.push(data);
   }
   return results;

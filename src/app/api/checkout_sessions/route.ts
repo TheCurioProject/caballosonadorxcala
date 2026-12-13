@@ -12,6 +12,8 @@ import { getLodgings, quoteLodging } from '@/lib/lodgings.server';
 import { CouponError, couponsReady, stripeCouponFor, usableCoupon, type SiteCoupon } from '@/lib/coupons.server';
 import { couponMessage } from '@/lib/coupons';
 import { checkoutCancelUrl } from '@/lib/checkoutHolds.server';
+import { getTourPricing } from '@/lib/tours.server';
+import { activePricing, tourTotal } from '@/lib/tourPricing';
 
 // ─── Simple in-memory rate limiter (per serverless instance) ───
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
@@ -142,13 +144,17 @@ export async function POST(req: Request) {
       // Use server-calculated price for the actual charge
       const verifiedAccommodationTotal = serverAccommodationTotal;
 
-      const [food, tours] = await Promise.all([
+      const [food, tours, tourPricing] = await Promise.all([
         prisma.servicePricing.findMany({ where: { isActive: true } }),
         prisma.tourDestination.findMany({ where: { isActive: true } }),
+        getTourPricing(),
       ]);
       let verifiedAddons;
       try {
-        verifiedAddons = addons.map(addon => verifyAddon(addon, food, tours.map(tour => ({ ...tour, price: tour.pricePerPax }))));
+        verifiedAddons = addons.map(addon => verifyAddon(addon, food, tours.map(tour => ({
+          ...tour, price: tour.pricePerPax,
+          ...(activePricing(tourPricing) ? { totalFor: (people: number) => tourTotal(tourPricing, tour.pricePerPax, people) } : {}),
+        }))));
         if(selection)validateAddonDates(verifiedAddons,checkIn,checkOut);
       } catch {
         return NextResponse.json({ error: 'Servicios adicionales inválidos' }, { status: 400 });
@@ -282,15 +288,16 @@ export async function POST(req: Request) {
               },
               quantity: 1,
             })),
-            ...verifiedAddons.filter(a => a.unitPrice > 0).map((a) => ({
+            ...verifiedAddons.filter(a => a.price > 0).map((a) => ({
               price_data: {
                 currency: currency.toLowerCase(),
                 product_data: {
-                  name: a.name ? getBilingualText(a.name) : `Extra: ${getBilingualText(a.type)}`,
+                  // A group-priced tour is one line: "<tour> · 3 personas".
+                  name: (a.name ? getBilingualText(a.name) : `Extra: ${getBilingualText(a.type)}`) + (a.flat ? ` · ${a.quantity} ${lang === 'en' ? (a.quantity === 1 ? 'person' : 'people') : (a.quantity === 1 ? 'persona' : 'personas')}` : ''),
                 },
-                unit_amount: Math.round(a.unitPrice * 100),
+                unit_amount: Math.round((a.flat ? a.price : a.unitPrice) * 100),
               },
-              quantity: a.quantity || 1,
+              quantity: a.flat ? 1 : a.quantity || 1,
             }))
           ],
           mode: 'payment',

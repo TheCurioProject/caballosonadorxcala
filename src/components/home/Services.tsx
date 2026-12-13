@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { 
-  BedDouble, Waves, 
+  ArrowRight, BedDouble, Waves, 
   Utensils, Wifi, Sun, MoonStar 
 } from 'lucide-react';
 import { useDictionary } from '@/i18n/DictionaryContext';
@@ -122,21 +122,22 @@ export const Services = ({ imageSrc, siteImages, amenities, lang, rooms = [] }: 
                       </div>
                       
                       {/* Content */}
-                      <div className="flex-1 min-w-0 pr-6 sm:pr-8">
+                      <div className="flex-1 min-w-0">
                         <h4 className="font-serif text-xl md:text-2xl sm:text-xl md:text-2xl text-[#F9F7F4] group-hover:text-[#9B7E67] transition-colors duration-300 mb-1">
                           {service.title}
                         </h4>
                         <p className="text-[#F9F7F4]/70 text-sm md:text-base sm:text-sm md:text-base line-clamp-2 group-hover:text-[#F9F7F4]/90 transition-colors duration-300 leading-relaxed">
                           {service.short}
                         </p>
+                        <span className="mt-2.5 inline-block text-xs sm:text-sm uppercase tracking-widest font-bold text-[#C9AE96] group-hover:text-white underline decoration-[#9B7E67]/60 underline-offset-4 transition-colors duration-300">
+                          {(dict as any).services.moreDetails}
+                        </span>
                       </div>
 
-                      {/* Arrow indicator */}
-                      <div className="absolute right-4 sm:right-6 top-1/2 -translate-y-1/2 opacity-0 -translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300 text-[#9B7E67]">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <path d="M5 12H19M19 12L12 5M19 12L12 19" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                        </svg>
-                      </div>
+                      {/* Arrow button (the whole card is the clickable control) */}
+                      <span aria-hidden="true" className="flex-shrink-0 self-center w-10 h-10 sm:w-12 sm:h-12 rounded-full border border-white/20 flex items-center justify-center text-[#F9F7F4]/80 group-hover:bg-[#9B7E67] group-hover:border-[#9B7E67] group-hover:text-white transition-all duration-300">
+                        <ArrowRight size={20} strokeWidth={1.75} className="transition-transform duration-300 group-hover:translate-x-0.5" />
+                      </span>
                     </button>
                   </motion.div>
                 );

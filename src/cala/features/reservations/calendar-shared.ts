@@ -3,6 +3,25 @@ import { uiLocale } from "@/cala/lib/format";
 import { useCallback, useSyncExternalStore } from "react";
 import { monthStart } from "@/cala/domain/calendar/layout";
 import { addDays } from "@/cala/domain/shared/dates";
+import type { CSSProperties } from "react";
+import type { InventoryBlock } from "@/cala/domain/model";
+import { providerForSource } from "@/cala/domain/messaging/ota";
+import { otaGuides, type ConnectorProvider } from "@/cala/features/integrations/connectors";
+
+export function otaCalendarLabel(block?: InventoryBlock) {
+  return block?.otaImport ? block.otaGuestName ?? block.reason.split(" · ")[0] : undefined;
+}
+
+/**
+ * Channel colour of an imported OTA block, the same hue the calendar assistant
+ * uses for that channel (the block's reason starts with the channel name).
+ */
+export function otaCalendarTone(block?: InventoryBlock): CSSProperties | undefined {
+  if (!block?.otaImport) return undefined;
+  const found = providerForSource(block.reason);
+  const provider: ConnectorProvider = found && found in otaGuides ? (found as ConnectorProvider) : "other";
+  return { "--ota-hue": otaGuides[provider].hue } as CSSProperties;
+}
 
 /** Every day of the month that contains `value`, from the 1st to the last. */
 export function monthDays(value: string) {

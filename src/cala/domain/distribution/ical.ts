@@ -37,6 +37,9 @@ export function parseCalendar(text: string): CalendarEvent[] {
       invariant(
         !fields.has("RRULE") &&
           !fields.has("RECURRENCE-ID") &&
+          !fields.has("RDATE") &&
+          !fields.has("EXDATE") &&
+          !fields.has("EXRULE") &&
           /^\d{8}$/.test(a) &&
           /^\d{8}$/.test(b),
         "UNSUPPORTED_CALENDAR",
@@ -81,6 +84,23 @@ export function parseCalendar(text: string): CalendarEvent[] {
   );
   return events;
 }
+function foldLine(line: string) {
+  const encoder = new TextEncoder();
+  if (encoder.encode(line).length <= 75) return line;
+  let width = 0;
+  let output = "";
+  for (const char of line) {
+    const bytes = encoder.encode(char).length;
+    if (width + bytes > 75) {
+      output += "\r\n ";
+      width = 1;
+    }
+    output += char;
+    width += bytes;
+  }
+  return output;
+}
+
 export function exportCalendar(events: CalendarEvent[], stamp: string): string {
   const lines = [
     "BEGIN:VCALENDAR",
@@ -102,5 +122,5 @@ export function exportCalendar(events: CalendarEvent[], stamp: string): string {
       "X-CALA-ORIGIN:CALA",
       "END:VEVENT",
     );
-  return [...lines, "END:VCALENDAR", ""].join("\r\n");
+  return [...lines.map(foldLine), "END:VCALENDAR", ""].join("\r\n");
 }

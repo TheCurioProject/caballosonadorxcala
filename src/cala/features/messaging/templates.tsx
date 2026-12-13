@@ -186,7 +186,7 @@ export function Templates() {
 }
 
 function GuestMessages() {
-  const { data, can, command, notify } = useWorkspace();
+  const { data, can, command, notify, refresh } = useWorkspace();
   const { t } = useI18n();
   const propertyId = data.currentPropertyId;
   const mail = useGuestMail(propertyId);
@@ -197,7 +197,12 @@ function GuestMessages() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const writable = can("message.write");
-  const templates = data.messageTemplates.filter((x) => x.propertyId === propertyId);
+  const own = data.messageTemplates.filter((x) => x.propertyId === propertyId);
+  // Each automatic translation is listed right after its original.
+  const templates = own
+    .filter((x) => !x.translationOf || !own.some((o) => o.id === x.translationOf))
+    .flatMap((x) => [x, ...own.filter((y) => y.translationOf === x.id)]);
+  const [translatingId, setTranslatingId] = useState("");
   const documents = mail.state?.documents ?? [];
   const pending = (mail.state?.upcoming ?? []).length;
 
@@ -242,7 +247,7 @@ function GuestMessages() {
       )}
       {mail.state && !mail.state.ready && (
         <div className="notice warning">
-          Falta RESEND_API_KEY en el servidor: los mensajes programados no saldrán hasta configurarla.
+          El envío de correos no está disponible por ahora: los mensajes programados saldrán cuando vuelva.
         </div>
       )}
 
@@ -260,10 +265,17 @@ function GuestMessages() {
           </div>
           <div className="card-grid">
             {templates.map((x) => (
-              <article className="card guest-mail-card" key={x.id}>
+              <article className={`card guest-mail-card${x.translationOf ? " guest-mail-translation" : ""}`} key={x.id}>
                 <span className="eyebrow">
                   {x.locale} · {timing(x)}
                 </span>
+                {x.translationOf && (
+                  <small className="muted guest-mail-translation-of">
+                    {t("Traducción automática de «{name}»", {
+                      name: templates.find((o) => o.id === x.translationOf)?.name ?? "",
+                    })}
+                  </small>
+                )}
                 <h2>{x.name}</h2>
                 <strong>{x.subject}</strong>
                 <p className="template-excerpt">{x.body}</p>
@@ -279,12 +291,41 @@ function GuestMessages() {
                   {(x.documentIds?.length ?? 0) > 0 && (
                     <span className="badge">{t("{n} adjunto(s)", { n: String(x.documentIds!.length) })}</span>
                   )}
+                  {templates.some((y) => y.translationOf === x.id) && (
+                    <span className="badge">{t("Se envía en es + en")}</span>
+                  )}
                 </div>
                 {writable && (
                   <div className="row">
                     <button className="button secondary" onClick={() => setEditing({ ...x })}>
                       Editar y previsualizar
                     </button>
+                    {!x.translationOf &&
+                      (x.locale === "es" || x.locale === "en") &&
+                      !templates.some((y) => y.translationOf === x.id) && (
+                        <button
+                          className="button secondary"
+                          disabled={Boolean(translatingId)}
+                          onClick={async () => {
+                            setTranslatingId(x.id);
+                            try {
+                              await guestMail("template.translate", { propertyId, templateId: x.id, enabled: true });
+                              await refresh().catch(() => {});
+                              notify(t("Traducción creada"));
+                            } catch (e) {
+                              notify(e instanceof Error ? e.message : t("No se pudo traducir."), "error");
+                            } finally {
+                              setTranslatingId("");
+                            }
+                          }}
+                        >
+                          {translatingId === x.id
+                            ? t("Traduciendo…")
+                            : x.locale === "es"
+                              ? t("Añadir versión en inglés")
+                              : t("Añadir versión en español")}
+                        </button>
+                      )}
                     <button
                       className="button secondary"
                       onClick={() => {
@@ -331,6 +372,7 @@ function GuestMessages() {
       {editing && (
         <TemplateEditor
           template={editing === "new" ? undefined : editing}
+          templates={templates}
           documents={documents}
           you={mail.state?.you ?? null}
           refreshDocuments={mail.refresh}
@@ -352,6 +394,7 @@ function GuestMessages() {
               "Se eliminará «{name}». Los mensajes que ya preparaste conservarán su contenido y dejarán de enviarse los programados con esta plantilla.",
               { name: deleting.name },
             )}
+            {templates.some((y) => y.translationOf === deleting.id) && " " + t("También se eliminará su traducción automática.")}
           </p>
           {error && (
             <div className="notice error" role="alert">
@@ -815,22 +858,31 @@ function Documents({
 
 const LOCALES = ["es", "en", "de", "fr", "it", "pt", "nl", "pl", "el", "hu"];
 
+const LANGUAGE_NAMES: Record<string, string> = { es: "español", en: "inglés" };
+const otherLanguage = (locale: string) => (locale === "es" ? "en" : locale === "en" ? "es" : null);
+
 function TemplateEditor({
   template,
+  templates,
   documents,
   you,
   refreshDocuments,
   onClose,
 }: {
   template?: MessageTemplate;
+  templates: MessageTemplate[];
   documents: GuestDocument[];
   you: string | null;
   refreshDocuments: () => Promise<void>;
   onClose: (saved: boolean) => void;
 }) {
-  const { data, command, notify } = useWorkspace();
+  const { data, command, notify, refresh } = useWorkspace();
   const { t } = useI18n();
   const timing = useTiming();
+  const original = template?.translationOf ? templates.find((x) => x.id === template.translationOf) : undefined;
+  const isTranslation = Boolean(template?.translationOf);
+  const translation = template ? templates.find((x) => x.translationOf === template.id) : undefined;
+  const [bilingual, setBilingual] = useState(true);
   const [name, setName] = useState(template?.name ?? "");
   const [locale, setLocale] = useState(template?.locale ?? "es");
   const [subject, setSubject] = useState(template?.subject ?? "");
@@ -851,6 +903,7 @@ function TemplateEditor({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [translating, setTranslating] = useState(false);
   // Sample stay for the preview: two weeks from when the editor opened.
   const [sample] = useState(() => {
     const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -955,8 +1008,9 @@ function TemplateEditor({
           if (busy || validation) return;
           setBusy(true);
           setError("");
+          let savedId = "";
           try {
-            await command({
+            ({ id: savedId } = await command({
               type: "template.save",
               ...(template ? { id: template.id, version: template.version } : {}),
               name,
@@ -965,17 +1019,50 @@ function TemplateEditor({
               offsetDays: savedTrigger === "manual" ? 0 : offsetDays,
               autoSend: autoSend,
               sendTime,
-            });
-            notify(t("Plantilla guardada"));
-            onClose(true);
+            }));
           } catch (e) {
             setError(e instanceof Error ? e.message : "No se pudo guardar.");
-          } finally {
             setBusy(false);
+            return;
           }
+          const other = otherLanguage(locale);
+          if (!isTranslation && ((bilingual && other) || translation)) {
+            setTranslating(true);
+            try {
+              await guestMail("template.translate", {
+                propertyId: data.currentPropertyId,
+                templateId: savedId,
+                enabled: Boolean(bilingual && other),
+              });
+              await refresh().catch(() => {});
+              notify(
+                bilingual && other
+                  ? t("Plantilla guardada y traducida al {language}", { language: t(LANGUAGE_NAMES[other]) })
+                  : t("Plantilla guardada"),
+              );
+            } catch (e) {
+              notify(
+                t("La plantilla se guardó, pero no se pudo crear la traducción: {reason}", {
+                  reason: e instanceof Error ? e.message : "",
+                }),
+                "warning",
+              );
+            }
+          } else notify(t("Plantilla guardada"));
+          setBusy(false);
+          setTranslating(false);
+          onClose(true);
         }}
       >
         <fieldset disabled={busy} className="plain-fieldset guest-mail-editor">
+          {isTranslation && (
+            <div className="notice guest-mail-notice">
+              {t(
+                "Traducción automática de «{name}». Sale junto con la original y con su mismo horario. Si guardas la original, CALA vuelve a traducirla y reemplaza estos cambios.",
+                { name: original?.name ?? "" },
+              )}
+            </div>
+          )}
           <div className="form-grid">
             <label className="field">
               <span>Nombre</span>
@@ -983,7 +1070,7 @@ function TemplateEditor({
             </label>
             <label className="field">
               <span>Idioma</span>
-              <select value={locale} onChange={(e) => setLocale(e.target.value)}>
+              <select value={locale} disabled={isTranslation} onChange={(e) => setLocale(e.target.value)}>
                 {LOCALES.map((l) => (
                   <option key={l} value={l}>
                     {l}
@@ -1148,7 +1235,25 @@ function TemplateEditor({
             </div>
           </section>
 
-          <section className="guest-mail-block">
+          {!isTranslation && otherLanguage(locale) && (
+            <section className="guest-mail-block">
+              <label className="checkbox-label guest-mail-auto">
+                <input type="checkbox" checked={bilingual} onChange={(e) => setBilingual(e.target.checked)} />
+                <span>
+                  <strong>
+                    {t("Enviar también en {language} (traducción automática)", {
+                      language: t(LANGUAGE_NAMES[otherLanguage(locale)!]),
+                    })}
+                  </strong>
+                  <small className="muted">
+                    {t("Al guardar, CALA traduce el mensaje y el huésped recibe los dos correos: primero este y un minuto después la traducción. Puedes revisar y corregir la traducción en su propia tarjeta.")}
+                  </small>
+                </span>
+              </label>
+            </section>
+          )}
+
+          <section className="guest-mail-block" hidden={isTranslation}>
             <label className="checkbox-label guest-mail-auto">
               <input type="checkbox" checked={autoSend} onChange={(e) => setAutoSend(e.target.checked)} />
               <span>
@@ -1262,7 +1367,7 @@ function TemplateEditor({
             </div>
           )}
           <button className="button primary" disabled={busy || Boolean(validation)}>
-            {busy ? "Guardando…" : "Guardar plantilla"}
+            {translating ? t("Traduciendo…") : busy ? "Guardando…" : "Guardar plantilla"}
           </button>
         </fieldset>
       </form>

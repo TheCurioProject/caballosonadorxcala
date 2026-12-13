@@ -15,7 +15,7 @@ import { Icon } from "@/cala/components/ui/primitives";
 import { money, shortDate, statusLabels, uiLocale } from "@/cala/lib/format";
 import { guestName } from "./components";
 import type { CalendarRange } from "./calendar-actions";
-import { calendarRows, haptic, monthDays, monthLabel } from "./calendar-shared";
+import { calendarRows, haptic, monthDays, monthLabel, otaCalendarLabel, otaCalendarTone } from "./calendar-shared";
 
 type Selection = { start: string; end: string | null };
 
@@ -620,6 +620,7 @@ export function SingleCalendar({
                   const isArrival = Boolean(stay && stay.arrival === day);
                   // Bar width units: the arrival cell's bar is half a cell.
                   const labelSpan = isArrival ? rowNights * 2 - 1 : rowNights;
+                  const otaLabel = otaCalendarLabel(block);
                   const startsHere =
                     stay &&
                     ((isArrival &&
@@ -633,7 +634,8 @@ export function SingleCalendar({
                       type="button"
                       role="gridcell"
                       className={`sc-day${past ? " is-past" : ""}${day === data.today ? " is-today" : ""}${stay ? " is-booked" : ""}${block && !stay ? " is-blocked" : ""}${r.closed && !stay && !block ? " is-closed" : ""}${inRange(day) ? " in-range" : ""}${start ? " is-start" : ""}${endDay ? " is-end" : ""}${shake === day ? " is-shake" : ""}`}
-                      aria-label={`${day}${stay ? `, reservada${own ? ` por ${guestName(data.guests, stay.guestId)}` : ""}` : block ? ", bloqueada" : `, libre, ${money(r.amount, currency)}`}`}
+                      aria-label={`${day}${stay ? `, reservada${own ? ` por ${guestName(data.guests, stay.guestId)}` : ""}` : block ? `, bloqueada${otaLabel ? ` · ${otaLabel}` : ""}` : `, libre, ${money(r.amount, currency)}`}`}
+                      title={!stay && block ? [block.otaGuestName, block.reason].filter(Boolean).join(" · ") : undefined}
                       aria-selected={start || endDay}
                       onMouseEnter={() => setHover(day)}
                       onClick={() => {
@@ -656,7 +658,7 @@ export function SingleCalendar({
                       )}
                       {block && !stay && (
                         <small className="sc-price">
-                          <Icon name="lock" size={11} /> Bloq.
+                          {otaLabel ? <span className="ota-calendar-label ota-channel" style={otaCalendarTone(block)} data-no-translate>{otaLabel}</span> : <><Icon name="lock" size={11} /> Bloq.</>}
                         </small>
                       )}
                       {tail && (

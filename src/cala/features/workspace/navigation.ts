@@ -55,6 +55,13 @@ export const navigation: {
     permission: "rates.write",
   },
   {
+    path: "precios",
+    label: "Precios inteligentes",
+    icon: "trend-up",
+    group: "GESTIÓN",
+    permission: "rates.write",
+  },
+  {
     path: "canales",
     label: "Canales",
     icon: "channels",
@@ -119,6 +126,14 @@ export const navigation: {
     label: "Configuración",
     icon: "settings",
     group: "CONFIGURACIÓN",
+  },
+  {
+    // Salud de IA: the assistant's health, spending and blocks (owner and administrators).
+    path: "sistema",
+    label: "Sistema · Salud de IA",
+    icon: "shield",
+    group: "CONFIGURACIÓN",
+    permission: "team.manage",
   },
   {
     path: "onboarding",

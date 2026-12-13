@@ -29,10 +29,12 @@ import { MultiCalendar } from "@/cala/features/reservations/multi-calendar";
 import { SingleCalendar } from "@/cala/features/reservations/single-calendar";
 import {
   monthLabel,
+  otaCalendarLabel,
+  otaCalendarTone,
   useCalendarLayout,
 } from "@/cala/features/reservations/calendar-shared";
 import { addDays, overlaps } from "@/cala/domain/shared/dates";
-import type { Reservation } from "@/cala/domain/model";
+import type { InventoryBlock, Reservation } from "@/cala/domain/model";
 import { shortDate, statusLabels } from "@/cala/lib/format";
 import { monthGrid, shiftMonth } from "./calendar-dates";
 
@@ -96,6 +98,10 @@ export function MobileCalendar() {
   const agenda = reservations.filter((r) =>
     overlaps(date, addDays(date, 1), r.arrival, r.departure),
   );
+  const otaBlocks = data.blocks.filter((block) =>
+    block.active && block.otaImport && units.some((unit) => unit.id === block.unitId),
+  );
+  const agendaBlocks = otaBlocks.filter((block) => block.arrival <= date && block.departure > date);
   function navigate(delta: number) {
     if (view === "agenda" && layout === "multiple") {
       const next = addDays(anchor, delta * 7);
@@ -142,6 +148,21 @@ export function MobileCalendar() {
             <button onClick={() => choose(r)}>Mover estancia</button>
           )}
         </div>
+      </article>
+    );
+  }
+  function blockCard(block: InventoryBlock) {
+    return (
+      <article key={block.id} className="m-stay-card">
+        <button className="m-stay-open" onClick={() => setBlockId(block.id)}>
+          <Icon name="lock" size={16} />
+          <span>
+            <strong data-no-translate>{otaCalendarLabel(block)}</strong>
+            <small>{units.find((unit) => unit.id === block.unitId)?.name} · {block.reason}</small>
+            <small>{shortDate(block.arrival)} — {shortDate(block.departure)}</small>
+          </span>
+          <Icon name="chevron-right" size={17} />
+        </button>
       </article>
     );
   }
@@ -325,8 +346,8 @@ export function MobileCalendar() {
             )}
           </div>
           <h2 className="m-section-label">Estancias del {shortDate(date)}</h2>
-          <div className="m-stay-list">{agenda.map(card)}</div>
-          {!agenda.length && (
+          <div className="m-stay-list">{agenda.map(card)}{agendaBlocks.map(blockCard)}</div>
+          {!agenda.length && !agendaBlocks.length && (
             <Empty
               title="Un día con espacio"
               description="No hay estancias que coincidan con esta fecha y los filtros."
@@ -346,23 +367,26 @@ export function MobileCalendar() {
               const count = reservations.filter(
                 (r) => r.arrival <= day && r.departure > day,
               ).length;
+              const otaBlock = otaBlocks.find((block) => block.arrival <= day && block.departure > day);
+              const otaLabel = otaCalendarLabel(otaBlock);
               return (
                 <button
                   key={day}
                   className={`${day.slice(0, 7) !== anchor.slice(0, 7) ? "outside" : ""} ${day === date ? "selected" : ""} ${day === data.today ? "today" : ""}`}
                   aria-pressed={day === date}
-                  aria-label={`${day}, ${count} estancias`}
+                  aria-label={`${day}, ${count} estancias${otaLabel ? ` · ${otaLabel}` : ""}`}
                   onClick={() => setDate(day)}
                 >
                   <strong>{day.slice(8)}</strong>
-                  <small>{count ? `${count} est.` : "·"}</small>
+                  {(count > 0 || !otaLabel) && <small>{count ? `${count} est.` : "·"}</small>}
+                  {otaLabel && <small className="ota-calendar-label ota-channel" style={otaCalendarTone(otaBlock)} data-no-translate>{otaLabel}</small>}
                 </button>
               );
             })}
           </div>
           <h2 className="m-section-label">Estancias del {shortDate(date)}</h2>
-          <div className="m-stay-list">{agenda.map(card)}</div>
-          {!agenda.length && (
+          <div className="m-stay-list">{agenda.map(card)}{agendaBlocks.map(blockCard)}</div>
+          {!agenda.length && !agendaBlocks.length && (
             <p className="m-empty-note">No hay estancias en esta fecha.</p>
           )}
         </>

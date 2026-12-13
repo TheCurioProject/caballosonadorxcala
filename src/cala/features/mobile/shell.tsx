@@ -13,6 +13,8 @@ import { LanguageToggle } from "@/cala/components/ui/language-toggle";
 import { api } from "@/cala/features/workspace/context";
 import { roleLabels } from "@/cala/domain/identity/permissions";
 import { InstallControl } from "@/cala/features/pwa/provider";
+import { AgentMark } from "@/cala/components/ai/agent-mark";
+import { openAssistant } from "@/cala/features/assistant/open";
 import { NotificationBell } from "@/cala/features/workspace/notifications";
 import { useOnline, useVirtualKeyboard } from "./device";
 import { MobileCalendar } from "./calendar";
@@ -222,6 +224,22 @@ export function MobileShell({
             role="menu"
             aria-label="Opciones del asistente de CALA"
           >
+            <button
+              role="menuitem"
+              className="ai-menu-item"
+              onClick={() => {
+                setHelp(false);
+                openAssistant();
+              }}
+            >
+              <AgentMark state="still" size={28} />
+              <span>
+                <strong>
+                  Pregúntale a CALA<span className="ai-menu-new">IA</span>
+                </strong>
+                <small>Resuelve tus dudas al momento.</small>
+              </span>
+            </button>
             <button
               role="menuitem"
               onClick={() => {

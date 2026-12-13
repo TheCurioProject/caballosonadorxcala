@@ -90,8 +90,11 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       watched.add(worker);
       worker.addEventListener("statechange", ready);
     };
+    const updating = Boolean(navigator.serviceWorker.controller);
     const controller = () => {
       if (reloadRequested.current) window.location.reload();
+      // Updated from another tab: this one keeps working until it is reopened.
+      else if (updating && !disposed) setUpdateAvailable(true);
     };
     navigator.serviceWorker.addEventListener("controllerchange", controller);
     void navigator.serviceWorker
@@ -156,7 +159,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const update = useCallback(() => {
-    if (!registration.current?.waiting) return;
+    if (!registration.current?.waiting) return window.location.reload();
     reloadRequested.current = true;
     registration.current.waiting.postMessage({ type: "SKIP_WAITING" });
   }, []);

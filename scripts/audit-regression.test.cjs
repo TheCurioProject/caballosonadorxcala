@@ -274,7 +274,7 @@ test('CALA confirmation does not skip a verified Stripe event before its notific
 test('existing iCal URLs export opaque all-day busy events without internal or payment identifiers',async()=>{
  const id='d0000000-0000-0000-0000-000000000001';
  const route=load('src/lib/cala/legacy-ical.ts',{'./config':{calaConfiguration:()=>({ready:true})},'@/lib/prisma':{$queryRaw:async()=>[{events:[{kind:'reservation',id,arrival:'2030-01-10',departure:'2030-01-12',sequence:4}]}]}});
- const response=await route.legacyCalendar('1'),text=await response.text();assert.equal(response.status,200);assert.match(text,/UID:[a-f0-9]{64}@cala\.local/);assert.match(text,/DTEND;VALUE=DATE:20300112/);assert.equal(text.includes(id),false);assert.match(text,/SUMMARY:No disponible/);
+ const response=await route.legacyCalendar('1'),text=(await response.text()).replace(/\r\n[ \t]/g,'');assert.equal(response.status,200);assert.match(text,/UID:[a-f0-9]{64}@cala\.local/);assert.match(text,/DTEND;VALUE=DATE:20300112/);assert.equal(text.includes(id),false);assert.match(text,/SUMMARY:No disponible/);
  assert.equal((await route.legacyCalendar('1 OR 1=1')).status,400);
 });
 

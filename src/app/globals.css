@@ -237,7 +237,16 @@
   box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05) !important;
 }
 
-/* Nights of the searched stay (arrival is the selected day). */
+/* The chosen check-out may be a night someone else arrives: it still reads as selected.
+   Also keeps the picked day solid under the hover that a tap leaves on touch screens. */
+.rdp-day.rdp-selected:not(.rdp-range_middle) .rdp-day_button,
+.rdp-day.rdp-range_start .rdp-day_button,
+.rdp-day.rdp-range_end .rdp-day_button {
+  background-color: #9B7E67 !important;
+  color: #F9F7F4 !important;
+}
+
+/* Preview of the stay while the check-out is being chosen. */
 .rdp-day_stay:not(.rdp-selected) .rdp-day_button {
   background-color: rgba(212, 165, 116, 0.35) !important;
   border-color: transparent !important;

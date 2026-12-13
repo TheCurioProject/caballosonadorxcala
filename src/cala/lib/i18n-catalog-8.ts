@@ -11,6 +11,10 @@ export const catalog8: Record<string, string> = {
     "It has recorded payments. If you don't recover it, they will also be deleted from CALA (Stripe keeps its own record).",
   "Eliminando…": "Deleting…",
   "Mover a la papelera": "Move to trash",
+  // Welcome guide (its own texts live in domain/help/tour.ts)
+  "Guía de bienvenida": "Welcome guide",
+  "Conoce CALA en dos minutos, paso a paso.":
+    "Get to know CALA in two minutes, step by step.",
   Papelera: "Trash",
   "Papelera ({count})": "Trash ({count})",
   "Papelera de reservas": "Reservation trash",

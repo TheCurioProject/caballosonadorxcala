@@ -327,7 +327,7 @@ function PropertyInbox({ compact }: { compact: boolean }) {
       );
       if (r.status === "failed") failure = r.failure ?? "La respuesta no se pudo enviar.";
     });
-    if (failure) setError(`${failure} Tu texto quedó guardado en la conversación: usa «Copiar y abrir en ${via}» para enviarlo allí.`);
+    if (failure) setError(`${failure} Tu texto quedó guardado en la conversación.`);
     if (ok) {
       setDrafts((d) => ({ ...d, [thread.id]: "" }));
       setSent(true);
@@ -714,7 +714,7 @@ function PropertyInbox({ compact }: { compact: boolean }) {
       </span>
       <div>
         <strong>Recibe aquí los mensajes de tus OTAs</strong>
-        <small>El asistente te guía para reenviar los avisos de Airbnb, Booking.com, Vrbo o Expedia y comprueba cada paso.</small>
+        <small>El asistente te dice qué tocar en cada pantalla de tu correo y comprueba que todo funcione. Toma unos minutos y se hace una sola vez.</small>
       </div>
       {can("channel.manage") && (
         <button type="button" className="button primary" onClick={() => setAssistant(0)}>

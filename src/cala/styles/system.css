@@ -1,0 +1,332 @@
+/* Panels of Ajustes → Sistema (Salud de IA), taken from the standalone CALA's team panel (platform.css, billing.css). */
+.cala-admin .platform-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.cala-admin .platform-tile {
+  display: grid;
+  gap: 6px;
+  padding: 18px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cala-admin .platform-tile small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.cala-admin .platform-tile strong {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.cala-admin .platform-tile span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.cala-admin .platform-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 18px;
+}
+.cala-admin .platform-panel {
+  padding: 20px 22px;
+  margin: 0;
+  min-width: 0;
+}
+.cala-admin .platform-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.cala-admin .platform-panel h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.cala-admin .platform-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  width: 100%;
+  padding: 13px 6px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.cala-admin button.platform-row {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .cala-admin button.platform-row:hover {
+    background: var(--subtle);
+  }
+}
+.cala-admin .platform-row > span:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.cala-admin .platform-row strong {
+  display: block;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.cala-admin .platform-row strong em {
+  margin-right: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 11px;
+  font-style: normal;
+}
+.cala-admin .platform-row small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.cala-admin .platform-row q {
+  display: block;
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.cala-admin .platform-row-data {
+  flex: 0 1 auto;
+  text-align: right;
+}
+.cala-admin .platform-row select {
+  width: auto;
+  min-height: 40px;
+}
+.cala-admin .platform-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.cala-admin .platform-select {
+  margin: 0;
+}
+.cala-admin .platform-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+.cala-admin .platform-filters button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cala-admin .platform-filters button.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.cala-admin :is(.platform-alerts, .platform-bars, .platform-list, .platform-help) {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cala-admin .platform-alerts button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 46px;
+  padding: 9px 13px;
+  border: 1px solid var(--warning-border);
+  border-radius: 12px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.cala-admin .platform-alerts button.bad {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+  color: var(--error);
+}
+.cala-admin .platform-alerts span:not(.icon) {
+  flex: 1;
+}
+.cala-admin .platform-bars li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  font-size: 13.5px;
+}
+.cala-admin .platform-bars i {
+  grid-column: 1 / -1;
+  height: 8px;
+  min-width: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.cala-admin .platform-health {
+  display: flex;
+  gap: 11px;
+  padding: 8px 0;
+}
+.cala-admin .platform-health.ok > .icon {
+  color: var(--success);
+  background-color: currentColor;
+}
+.cala-admin .platform-health.warn > .icon {
+  color: var(--warning);
+  background-color: currentColor;
+}
+.cala-admin .platform-health.bad > .icon {
+  color: var(--error);
+  background-color: currentColor;
+}
+.cala-admin .platform-health :is(strong, small) {
+  display: block;
+}
+.cala-admin .platform-health strong {
+  font-size: 14px;
+}
+.cala-admin .platform-health small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.cala-admin .platform-facts {
+  display: grid;
+  gap: 0;
+  margin: 0 0 16px;
+}
+.cala-admin .platform-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.cala-admin .platform-facts dt {
+  color: var(--muted);
+}
+.cala-admin .platform-facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.cala-admin .platform-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.cala-admin .platform-inline .field {
+  flex: 1 1 140px;
+  margin: 0;
+}
+.cala-admin .platform-note {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.cala-admin .platform-note textarea {
+  width: 100%;
+}
+.cala-admin .platform-quote {
+  margin: 0 0 10px;
+  padding: 11px 14px;
+  border-left: 3px solid var(--accent-border);
+  border-radius: 0 10px 10px 0;
+  background: var(--subtle);
+}
+.cala-admin .platform-quote p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.cala-admin .platform-quote small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.cala-admin .platform-help {
+  margin-bottom: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.cala-admin .platform-table {
+  width: 100%;
+  font-size: 13px;
+}
+.cala-admin .platform-table :is(th, td):not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cala-admin .platform-jump {
+  margin-bottom: 18px;
+}
+@media (max-width: 620px) {
+  .cala-admin .platform-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .cala-admin .platform-tile strong {
+    font-size: 24px;
+  }
+}
+@media (max-width: 1080px) {
+  .cala-admin .platform-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.cala-admin .billing-meter-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--subtle);
+  overflow: hidden;
+}
+.cala-admin .billing-meter-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.6s var(--motion-ease);
+}
+.cala-admin .billing-meter.near i {
+  background: var(--cala-clay, #c97352);
+}
+.cala-admin .billing-meter.full i {
+  background: var(--error);
+}

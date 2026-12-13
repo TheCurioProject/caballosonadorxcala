@@ -13,6 +13,7 @@ const actions: Record<string, string> = {
   "guest.save": "Contacto actualizado",
   "block.create": "Fechas bloqueadas",
   "block.release": "Fechas liberadas",
+  "calendar.guest": "Nombre del huésped en una reserva importada",
   "rates.bulk": "Tarifas actualizadas",
   "message.save": "Mensaje o nota guardado",
   "workspace.preferences.save": "Preferencias actualizadas",

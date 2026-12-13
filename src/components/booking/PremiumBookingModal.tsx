@@ -9,7 +9,8 @@ import { DayPicker, DateRange } from 'react-day-picker';
 import dynamic from 'next/dynamic';
 import { CountryCodeDropdown } from './CountryCodeDropdown';
 import { AvailabilityOverview, localDate, type AvailabilityOverviewData, type BookingLodging, type Device } from './AvailabilityOverview';
-import { StaySearchForm, StayResults, type StaySearchResult } from './StaySearch';
+import { StayDatesHint, StayDatesSummary, StaySearchForm, StayResults, useStayPreview, type StaySearchResult } from './StaySearch';
+import { isDayDisabled, pickStayDate, type StayRules } from '@/lib/stayRange';
 import type { StaySuggestion } from '@/lib/staySuggestions';
 import { lodgingDisplayName, lodgingText } from '@/lib/lodgings';
 import type { PlannedRoom } from '@/lib/stayPlanner';
@@ -17,10 +18,11 @@ import type { PlannedRoom } from '@/lib/stayPlanner';
 const FluidHorseAnimation = dynamic(() => import('../FluidHorseAnimation'), {
   ssr: false,
 });
-import { format, differenceInDays } from 'date-fns';
+import { addDays, format, differenceInCalendarDays, differenceInDays } from 'date-fns';
 import { es, enUS, de } from 'date-fns/locale';
 import { useDictionary } from '@/i18n/DictionaryContext';
 import { useScrollLock } from '@/hooks/useScrollLock';
+import { pricingLines, tourTotal } from '@/lib/tourPricing';
 /* ─── Hook: useMediaQuery ─── */
 function useMediaQuery(query: string) {
   // The modal renders client-only, so read the real value on the first render:
@@ -371,7 +373,6 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
   const [flow, setFlow] = useState<'multi'|'single'>(initialLodgingId ? 'single' : 'multi');
   const [overview, setOverview] = useState<AvailabilityOverviewData|null>(null);
   const [overviewError, setOverviewError] = useState('');
-  const [searchNights, setSearchNights] = useState(2);
   const [stayResult, setStayResult] = useState<StaySearchResult|null>(null);
   const [stayLoading, setStayLoading] = useState(false);
   const [stayError, setStayError] = useState('');
@@ -547,7 +548,6 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
         if(controller.signal.aborted)return;setCatalog(data);
         const initial=data.find(l=>l.id===initialLodgingId);
         if(initial){setLodgingId(initial.id);setStayMode(initial.kind);setAdults(Math.min(2,initial.capacity));setFlow('single');setStep('dates');}
-        else {const shortest=Math.min(...data.map(l=>l.minStay));setSearchNights(n=>Math.max(n,shortest));}
       })
       .catch(reason=>{if(!controller.signal.aborted)setCatalogError(reason.message);})
       .finally(()=>{if(!controller.signal.aborted)setCatalogLoading(false);});
@@ -616,15 +616,7 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
     setRange(nextRange);
   };
   const resetExtras=()=>{setWantsCook(null);setSelectedCookService(null);setPlanByDate({});setDishesByDate({});setSelectedDishes([]);setWantsATV(null);setAtvByDate({});};
-  // Group search: arrival + nights + guests → CALA quotes every lodging.
-  const setSearchArrival=(day:Date|undefined)=>{
-    if(!day){selectDates(undefined);return;}
-    const to=new Date(day);to.setDate(to.getDate()+searchNights);selectDates({from:day,to});
-  };
-  const setSearchNightsValue=(value:number)=>{
-    setSearchNights(value);
-    if(range?.from){const to=new Date(range.from);to.setDate(to.getDate()+value);selectDates({from:range.from,to});}
-  };
+  // Group search: check-in + check-out + guests → CALA quotes every lodging.
   const searchStay=(dates?:{from:Date;to:Date})=>{
     const from=dates?.from??range?.from,to=dates?.to??range?.to;
     if(!from||!to)return;
@@ -638,7 +630,7 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
   // A suggested stay (nothing fitted the dates asked for): adopt its dates and search again.
   const applySuggestion=(suggestion:StaySuggestion)=>{
     const from=localDate(suggestion.checkIn),to=localDate(suggestion.checkOut);
-    setSearchNights(suggestion.nights);selectDates({from,to});searchStay({from,to});
+    selectDates({from,to});searchStay({from,to});
   };
   const chooseRooms=(rooms:PlannedRoom[])=>{
     setStayRooms(rooms);setFlow('multi');setLodgingId('');resetExtras();
@@ -646,7 +638,6 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
   };
   const startGroupSearch=()=>{
     setFlow('multi');setLodgingId('');setStayRooms([]);setQuote(null);setQuoteError('');
-    if(range?.from&&range?.to)setSearchNights(Math.max(1,differenceInDays(range.to,range.from)));
     setStep('search');
   };
 
@@ -758,25 +749,45 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
   const accommodationTotal=flow==='multi' ? (multiReady ? stayRooms.reduce((sum,r)=>sum+r.totalMinor,0)/100 : 0) : quoteReady&&quote ? quote.total : 0;
   // Rooms in this booking (one for a single room or the whole house).
   const bookingRooms:PlannedRoom[]=flow==='multi' ? stayRooms : selectedLodging ? [{lodgingId:selectedLodging.id,adults,children,totalMinor:Math.round(accommodationTotal*100)}] : [];
-  const unavailableDay=(day:Date)=>{
-    const local=(value:string)=>{const [y,m,d]=value.slice(0,10).split('-').map(Number);return new Date(y,m-1,d);};
-    const today=propertySettings?.today ? local(propertySettings.today) : new Date(new Date().setHours(0,0,0,0));
-    today.setDate(today.getDate()+(selectedLodging?.leadTimeDays||0));
-    if(day<today)return true;
-    const choosingEnd=Boolean(range?.from&&!range.to&&day>range.from);
-    if(selectedLodging?.openThrough){const end=local(selectedLodging.openThrough);if(choosingEnd)end.setDate(end.getDate()+1);if(day>end)return true;}
-    const rule=rateRules[format(day,'yyyy-MM-dd')];
-    if(choosingEnd&&range?.from){
-      const stay=differenceInDays(day,range.from);
-      if(rule?.ctd)return true; // closed to departure
-      const bounds=stayBounds(range.from,stay);
-      if(stay>bounds.max)return true;
-      if(stay<bounds.min&&stay>=lodgingMinStay)return true;
-      return disabledRanges.some(r=>r.from<day&&r.to>=range.from!);
-    }
-    if(rule?.cta)return true; // closed to arrival
-    return disabledRanges.some(r=>day>=r.from&&day<=r.to);
+  // One lodging's calendar: the first pick is the check-in and the second one
+  // the check-out (same rules the quote enforces).
+  const firstArrival=propertySettings?.today ? localDate(propertySettings.today) : new Date(new Date().setHours(0,0,0,0));
+  firstArrival.setDate(firstArrival.getDate()+(selectedLodging?.leadTimeDays||0));
+  const canDepart=(from:Date,day:Date)=>{
+    if(from<firstArrival)return false;
+    if(selectedLodging?.openThrough){const end=localDate(selectedLodging.openThrough);end.setDate(end.getDate()+1);if(day>end)return false;}
+    if(rateRules[format(day,'yyyy-MM-dd')]?.ctd)return false; // closed to departure
+    const stay=differenceInCalendarDays(day,from),bounds=stayBounds(from,stay);
+    return stay>=bounds.min&&stay<=bounds.max&&!disabledRanges.some(r=>r.from<day&&r.to>=from);
   };
+  // Last possible check-out for the chosen check-in: walks its nights until one
+  // is taken, off sale or past the maximum stay.
+  const lastDepartureOfRange=useMemo(()=>{
+    if(!range?.from||range.to)return null;
+    const openThrough=selectedLodging?.openThrough ? localDate(selectedLodging.openThrough) : null;
+    let min=lodgingMinStay,max=selectedLodging?.maxStay||366,last:Date|null=null;
+    for(let stay=1;stay<=max;stay++){
+      const night=addDays(range.from,stay-1),day=addDays(range.from,stay);
+      if((openThrough&&night>openThrough)||disabledRanges.some(r=>night>=r.from&&night<=r.to))break;
+      const rule=rateRules[format(night,'yyyy-MM-dd')];
+      if(rule?.minStay)min=Math.max(min,rule.minStay);
+      if(rule?.maxStay)max=Math.min(max,rule.maxStay);
+      if(stay>=min&&stay<=max&&!rateRules[format(day,'yyyy-MM-dd')]?.ctd)last=day;
+    }
+    return last;
+  },[range,selectedLodging,lodgingMinStay,disabledRanges,rateRules]);
+  const stayRules:StayRules={
+    canDepart,
+    canArrive:day=>{
+      if(day<firstArrival)return false;
+      if(selectedLodging?.openThrough&&day>localDate(selectedLodging.openThrough))return false;
+      if(rateRules[format(day,'yyyy-MM-dd')]?.cta)return false; // closed to arrival
+      return !disabledRanges.some(r=>day>=r.from&&day<=r.to);
+    },
+    lastDeparture:()=>lastDepartureOfRange,
+  };
+  const unavailableDay=(day:Date)=>isDayDisabled(range,day,stayRules);
+  const {preview:stayPreview,...stayHover}=useStayPreview(range,stayRules);
 
   let cookTotal = 0;
   if (wantsCook) {
@@ -804,7 +815,7 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
   if (wantsATV) {
     Object.values(atvByDate).forEach(tourId => {
       const tour = tours.find(t => t.id.toString() === tourId);
-      if (tour) atvTotal += atvPeople * getConvertedPrice(tour.pricePerPax);
+      if (tour) atvTotal += getConvertedPrice(tourTotal(tour.groupPricing, tour.pricePerPax, atvPeople));
     });
   }
   
@@ -911,13 +922,14 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
       Object.entries(atvByDate).forEach(([dateStr, tourId]) => {
         const tour = tours.find(t => t.id.toString() === tourId);
         if (tour) {
-          const unitPrice = getConvertedPrice(tour.pricePerPax);
+          // Group price (base + extra people) or price per person, as the server charges it.
+          const price = getConvertedPrice(tourTotal(tour.groupPricing, tour.pricePerPax, atvPeople));
           selectedAddons.push({
             type: `TOUR_${tour.id}_${dateStr}`,
             name: tour.name,
             quantity: atvPeople,
-            unitPrice,
-            price: atvPeople * unitPrice,
+            unitPrice: Math.round((price / atvPeople) * 100) / 100,
+            price,
             details: JSON.stringify({ people: atvPeople, destination: tour.name, date: dateStr })
           });
         }
@@ -1281,7 +1293,7 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
                   {(catalogError||availabilityError||quoteError)&&<p role="alert" className="text-red-700 text-sm px-4 py-3">{catalogError||availabilityError||quoteError}</p>}
                   {catalogLoading&&step!=='overview'&&<p role="status" className="text-gray-500 py-8">{isEn?'Loading accommodation…':'Cargando alojamientos…'}</p>}
                   {step==='overview'&&<motion.div key="overview" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,x:-15}}><AvailabilityOverview catalog={catalog} data={overview} error={overviewError} isEn={isEn} locale={localeObj} device={device} onContinue={startGroupSearch}/></motion.div>}
-                  {!catalogLoading&&step==='search'&&<motion.div key="search" initial={{opacity:0,x:15}} animate={{opacity:1,x:0}} exit={{opacity:0,x:-15}}><StaySearchForm catalog={catalog} overview={overview} isEn={isEn} locale={localeObj} device={device} arrival={range?.from} nights={searchNights} adults={adults} minors={children} onArrival={setSearchArrival} onNights={setSearchNightsValue} onAdults={setAdults} onChildren={setChildren} onSearch={()=>searchStay()}/></motion.div>}
+                  {!catalogLoading&&step==='search'&&<motion.div key="search" initial={{opacity:0,x:15}} animate={{opacity:1,x:0}} exit={{opacity:0,x:-15}}><StaySearchForm catalog={catalog} overview={overview} isEn={isEn} locale={localeObj} device={device} range={range} adults={adults} minors={children} onRange={selectDates} onAdults={setAdults} onChildren={setChildren} onSearch={()=>searchStay()}/></motion.div>}
                   {step==='results'&&<motion.div key="results" initial={{opacity:0,x:15}} animate={{opacity:1,x:0}} exit={{opacity:0,x:-15}}><StayResults catalog={catalog} result={stayResult} loading={stayLoading} error={stayError} isEn={isEn} locale={localeObj} device={device} onChoose={chooseRooms} onEdit={()=>setStep('search')} onSuggestion={applySuggestion}/></motion.div>}
                   {step === 'dates' && (
                     <motion.div
@@ -1300,18 +1312,20 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
                         {!availabilityReady&&<p role="status" className="text-sm text-gray-500 mt-3">{isEn?'Checking availability…':'Consultando disponibilidad…'}</p>}
                       </div>
                       <div className="flex-none h-fit w-full flex flex-col items-center justify-start md:justify-center bg-white rounded-2xl md:rounded-3xl p-5 md:p-10 shadow-sm border border-gray-100 min-h-[400px] md:min-h-[500px]">
+                        <div className="flex w-full max-w-[420px] mx-auto mb-3"><StayDatesSummary range={range} isEn={isEn} locale={localeObj} /></div>
+                        <div className="mb-5"><StayDatesHint range={range} minStay={minStay} isEn={isEn} onClear={() => selectDates(undefined)} /></div>
                         {/* Mobile Calendar */}
                         <div className="block md:hidden w-full max-w-[320px] mx-auto">
                           <DayPicker
                             mode="range"
                             selected={range}
-                            onSelect={selectDates}
-                            min={minStay}
+                            onSelect={(_, day) => selectDates(pickStayDate(range, day, stayRules))}
                             disabled={unavailableDay}
-                            excludeDisabled
+                            defaultMonth={range?.from}
+                            {...stayHover}
                             locale={localeObj}
-                            modifiers={{ booked: bookedRanges, buffer: bufferRanges, blocked: blockedRanges }}
-                            modifiersClassNames={{ booked: 'rdp-day_booked', buffer: 'rdp-day_buffer', blocked: 'rdp-day_blocked' }}
+                            modifiers={{ booked: bookedRanges, buffer: bufferRanges, blocked: blockedRanges, ...(stayPreview ? { stay: stayPreview } : {}) }}
+                            modifiersClassNames={{ booked: 'rdp-day_booked', buffer: 'rdp-day_buffer', blocked: 'rdp-day_blocked', stay: 'rdp-day_stay' }}
                             numberOfMonths={1}
                             endMonth={new Date(new Date().getFullYear() + 2, 11)}
                             className="premium-calendar !m-0"
@@ -1324,24 +1338,19 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
                           <DayPicker
                             mode="range"
                             selected={range}
-                            onSelect={selectDates}
-                            min={minStay}
+                            onSelect={(_, day) => selectDates(pickStayDate(range, day, stayRules))}
                             disabled={unavailableDay}
-                            excludeDisabled
+                            defaultMonth={range?.from}
+                            {...stayHover}
                             locale={localeObj}
-                            modifiers={{ booked: bookedRanges, buffer: bufferRanges, blocked: blockedRanges }}
-                            modifiersClassNames={{ booked: 'rdp-day_booked', buffer: 'rdp-day_buffer', blocked: 'rdp-day_blocked' }}
+                            modifiers={{ booked: bookedRanges, buffer: bufferRanges, blocked: blockedRanges, ...(stayPreview ? { stay: stayPreview } : {}) }}
+                            modifiersClassNames={{ booked: 'rdp-day_booked', buffer: 'rdp-day_buffer', blocked: 'rdp-day_blocked', stay: 'rdp-day_stay' }}
                             numberOfMonths={1}
                             endMonth={new Date(new Date().getFullYear() + 2, 11)}
                             className="premium-calendar !m-0"
                             components={{ DayButton: AnimatedDayButton }}
                           />
                         </div>
-                        {range?.from && !range?.to && (
-                          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-[#9B7E67] text-[10px] md:text-[11px] mt-6 font-medium animate-pulse text-center w-full">
-                            {isEn?`Minimum ${minStay} nights`:`Estancia mínima de ${minStay} noches`}
-                          </motion.p>
-                        )}
                         <div className="flex flex-row flex-wrap items-center justify-center gap-x-4 gap-y-4 md:gap-x-8 mt-10 md:mt-14 pt-8 md:pt-10 border-t border-gray-100 text-[10px] md:text-[11px] font-bold uppercase tracking-widest text-gray-500 w-full max-w-[300px] md:max-w-full mx-auto">
                           <div className="flex items-center gap-2.5 md:gap-3">
                             <div className="w-2.5 h-2.5 md:w-3 md:h-3 shrink-0 rounded-full bg-red-500 opacity-80 shadow-sm"></div>
@@ -2005,6 +2014,11 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
                                 </button>
                               ))}
                             </div>
+                            {tours[0]?.groupPricing && (
+                              <p className="mt-3 text-xs md:text-sm text-gray-500">
+                                {pricingLines(tours[0].groupPricing, isEn ? 'en' : 'es', formatPrice).join(' · ')}
+                              </p>
+                            )}
                           </div>
 
                           {hasSelectedAtvPeople && (
@@ -2113,7 +2127,9 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
                                           ? 'bg-white/20 border-transparent text-white'
                                           : 'bg-[#FAF8F5] border-[#E8D5B7] text-[#9B7E67]'
                                       }`}>
-                                        +{formatPrice(tour.pricePerPax || 0)} / {isEn ? 'Person' : 'Persona'}
+                                        {tour.groupPricing
+                                          ? <>+{formatPrice(tourTotal(tour.groupPricing, tour.pricePerPax, atvPeople))} · {atvPeople} {isEn ? (atvPeople === 1 ? 'Person' : 'People') : (atvPeople === 1 ? 'Persona' : 'Personas')}</>
+                                          : <>+{formatPrice(tour.pricePerPax || 0)} / {isEn ? 'Person' : 'Persona'}</>}
                                       </div>
                                     </button>
                                   );
@@ -2329,7 +2345,7 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
                                   return (
                                     <div key={dateStr} className="flex justify-between text-lg md:text-xl text-gray-600 mb-1">
                                       <span>{atvPeople} {isEn ? 'Guests' : 'Personas'} - {translateDB(tour.name, isEn)} ({dateStr})</span>
-                                      <span>${(atvPeople * (tour.pricePerPax || 0)).toLocaleString('en-US')}</span>
+                                      <span>${tourTotal(tour.groupPricing, tour.pricePerPax || 0, atvPeople).toLocaleString('en-US')}</span>
                                     </div>
                                   );
                                 }

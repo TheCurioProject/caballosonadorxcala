@@ -20,6 +20,9 @@ import { CalaLogo } from "@/cala/components/brand/cala-logo";
 import { CalaSplash, useLoaderExit } from "@/cala/components/ui/cala-loader";
 import { CalaAssistant } from "@/cala/features/onboarding/cala-assistant";
 import { CalaGuide } from "@/cala/features/onboarding/cala-guide";
+import { AgentMark } from "@/cala/components/ai/agent-mark";
+import { AssistantHost } from "@/cala/features/assistant/host";
+import { openAssistant } from "@/cala/features/assistant/open";
 import { roleLabels } from "@/cala/domain/identity/permissions";
 import { WorkspaceScreen } from "./screen";
 import { NotificationBell } from "./notifications";
@@ -234,7 +237,7 @@ function Shell({
   }, [section, data.currentPropertyId]);
   useEffect(() => {
     const theme = browserPreferences.getItem("cala-theme");
-    if (theme && ["shell", "ink", "sand", "pacific"].includes(theme))
+    if (theme && ["shell", "ink", "sand", "pacific", "amapa"].includes(theme))
       document.documentElement.dataset.theme = theme;
     const density = browserPreferences.getItem("cala-density");
     if (density) document.documentElement.dataset.density = density;
@@ -267,6 +270,7 @@ function Shell({
         {guide && (
           <CalaGuide section={section} onClose={() => setGuide(false)} />
         )}
+        <AssistantHost section={section} />
       </>
     );
   const sidebar = (
@@ -405,6 +409,25 @@ function Shell({
                   role="menu"
                   aria-label={t("Opciones del asistente de CALA")}
                 >
+                  <button
+                    role="menuitem"
+                    className="ai-menu-item"
+                    onClick={() => {
+                      setAssistantMenu(false);
+                      openAssistant();
+                    }}
+                  >
+                    <span className="assistant-menu-icon">
+                      <AgentMark state="still" size={30} />
+                    </span>
+                    <span>
+                      <strong>
+                        {t("Pregúntale a CALA")}
+                        <span className="ai-menu-new">IA</span>
+                      </strong>
+                      <small>{t("Resuelve tus dudas al momento.")}</small>
+                    </span>
+                  </button>
                   <button
                     role="menuitem"
                     onClick={() => {
@@ -663,6 +686,7 @@ function Shell({
         />
       )}
       {guide && <CalaGuide section={section} onClose={() => setGuide(false)} />}
+      <AssistantHost section={section} />
     </div>
   );
 }

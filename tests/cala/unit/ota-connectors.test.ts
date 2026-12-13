@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import { bookedEvents, calendarIdentity, parseOtaCalendar, providerForUrl } from "@/lib/cala/connectors/ical-feed";
-import { matchReservation, parseInbound } from "@/lib/cala/connectors/mail-parse";
+import { guestNotice, matchReservation, parseInbound } from "@/lib/cala/connectors/mail-parse";
 import { isOtaNotice, otaGuestMessage } from "@/lib/cala/connectors/ota-text";
 import { providerForSource } from "@/cala/domain/messaging/ota";
 
@@ -30,7 +30,7 @@ const airbnbFeed = [
 
 test("OTA calendar reader accepts all-day and timed events and skips CALA echoes", () => {
   expect(parseOtaCalendar(airbnbFeed)).toEqual([
-    { uid: "1418fb94e984-9b2a@airbnb.com", arrival: "2027-01-02", departure: "2027-01-05", cancelled: false, summary: "Reserved", kind: "reservation", confirmed: true },
+    { uid: "1418fb94e984-9b2a@airbnb.com", arrival: "2027-01-02", departure: "2027-01-05", cancelled: false, summary: "Reserved", kind: "reservation", externalCode: "HMABC12345", confirmed: true },
     { uid: "timed@booking", arrival: "2027-01-10", departure: "2027-01-11", cancelled: false, summary: "CLOSED - Not available", kind: "reservation", confirmed: false },
   ]);
   expect(() => parseOtaCalendar("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270101\nRRULE:FREQ=WEEKLY\nEND:VEVENT\nEND:VCALENDAR")).toThrow();
@@ -67,10 +67,23 @@ test("Airbnb availability marks are never treated as bookings", () => {
   ].join("\r\n");
   const events = parseOtaCalendar(feed);
   expect(events.map((e) => e.kind)).toEqual(["reservation", "unavailable", "reservation"]);
+  expect(events.map((e) => e.guestName)).toEqual([undefined, undefined, "Jane Doe"]);
   expect(bookedEvents(events).map((e) => e.arrival)).toEqual(["2026-12-27", "2027-04-10"]);
   // Other OTAs use "not available" for real bookings: they must keep blocking.
   const booking = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270101\nDTEND;VALUE=DATE:20270103\nUID:x@booking.com\nSUMMARY:CLOSED - Not available\nEND:VEVENT\nEND:VCALENDAR";
   expect(bookedEvents(parseOtaCalendar(booking))).toHaveLength(1);
+});
+
+test("OTA calendar imports a named guest without importing contact information", () => {
+  const feed = (details: string) => [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:r@vrbo.com",
+    "DTSTART;VALUE=DATE:20270101", "DTEND;VALUE=DATE:20270103",
+    details, "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n");
+  expect(parseOtaCalendar(feed("DESCRIPTION:Booking confirmed\\nGuest name: Ana Mari\r\n a Pérez\\nPhone: 123456789"))[0])
+    .toMatchObject({ guestName: "Ana Maria Pérez", confirmed: false });
+  expect(parseOtaCalendar(feed("X-GUEST-NAME:ana@example.com"))[0].guestName).toBeUndefined();
+  expect(parseOtaCalendar(feed("SUMMARY:Reserved - Not available"))[0].guestName).toBeUndefined();
 });
 
 test("the same OTA calendar is recognised across country domains", () => {
@@ -188,4 +201,69 @@ test("a hand-forwarded Booking.com message is still recognised and matched", () 
     { id: "r2", code: "SMO-2", source: "airbnb", guest: "Luis Pérez", arrival: future, departure: future },
   ];
   expect(matchReservation({ ...parsed, externalCode: null, guestName: "Luis García" }, reservations, providerForSource)).toBe("r1");
+});
+
+test("calendar snapshots reject malformed events instead of treating them as removed", () => {
+  const snapshot = (event: string) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${event}\r\nEND:VCALENDAR`;
+  const event = (fields: string) => `BEGIN:VEVENT\r\nUID:example\r\n${fields}\r\nEND:VEVENT`;
+  for (const fields of [
+    "DTSTART;VALUE=DATE:20270230",
+    "DTSTART;VALUE=DATE:20270301\r\nDTEND;VALUE=DATE:20270230",
+    "DTSTART;VALUE=DATE:20270301\r\nRDATE;VALUE=DATE:20270304",
+    "DTSTART;VALUE=DATE:20270301\r\nRECURRENCE-ID;VALUE=DATE:20270301",
+  ]) expect(() => parseOtaCalendar(snapshot(event(fields)))).toThrow();
+  expect(() => parseOtaCalendar(snapshot("BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20270301"))).toThrow();
+  expect(() => parseOtaCalendar(snapshot(event("DTSTART:20270301") + "\r\n" + event("DTSTART:20270304")))).toThrow();
+  expect(parseOtaCalendar(snapshot(""))).toEqual([]);
+});
+
+test("calendar import handles case, folded text, dates with durations and nested alarms", () => {
+  const text = [
+    "begin:vcalendar", "version:2.0", "begin:vevent", "uid:example", "dtstart;value=date:20270301",
+    "duration:P3D", "summary:Reser", " vada", "begin:valarm", "description:Recordatorio",
+    "end:valarm", "end:vevent", "end:vcalendar",
+  ].join("\r\n");
+  expect(parseOtaCalendar(text)).toMatchObject([{ arrival: "2027-03-01", departure: "2027-03-04", summary: "Reservada" }]);
+});
+
+test("OTA replies use the relay for the same provider from the message headers", () => {
+  const mail = { subject: "Mensaje", text: "Hola desde el alojamiento", html: null };
+  expect(parseInbound({ ...mail, from: "contact@booking.com", replyTo: ["guest@reply.airbnb.com", "guest@mchat.booking.com"] }))
+    .toMatchObject({ provider: "booking", replyTo: "guest@mchat.booking.com" });
+  expect(parseInbound({ ...mail, from: "contact@booking.com.example.org", replyTo: ["guest@mchat.booking.com"] }))
+    .toMatchObject({ kind: "other", replyTo: null });
+  expect(parseInbound({ ...mail, from: "contact@booking.com", replyTo: [], text: "Mi correo es guest@mchat.booking.com" }))
+    .toMatchObject({ replyTo: null });
+});
+
+test("Airbnb booking codes: only the one in the reservation link, never from other channels", () => {
+  const feed = (uid: string, description: string) => parseOtaCalendar([
+    "BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART;VALUE=DATE:20270102", "DTEND;VALUE=DATE:20270105",
+    `UID:${uid}`, "SUMMARY:Reserved", `DESCRIPTION:${description}`, "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n"))[0].externalCode;
+  expect(feed("x@airbnb.com", "Reservation URL: https://www.airbnb.com/hosting/reservations/details/HM39AET5Q4")).toBe("HM39AET5Q4");
+  // Two different codes, a code outside the link, a longer token or another OTA: no code.
+  expect(feed("x@airbnb.com", "https://www.airbnb.com/hosting/reservations/details/HM39AET5Q4 https://www.airbnb.com/hosting/reservations/details/HM11111111")).toBeUndefined();
+  expect(feed("x@airbnb.com", "Code HM39AET5Q4")).toBeUndefined();
+  expect(feed("x@airbnb.com", "https://www.airbnb.com/hosting/reservations/details/HM39AET5Q4X")).toBeUndefined();
+  expect(feed("x@booking.com", "https://www.airbnb.com/hosting/reservations/details/HM39AET5Q4")).toBeUndefined();
+});
+
+test("Airbnb e-mails name a stay only with one code and a name Airbnb wrote", () => {
+  const confirmation = (subject: string, text = "Código de confirmación HMABCD1234", from = "Airbnb <automated@airbnb.com>") =>
+    parseInbound({ from, replyTo: null, subject, text, html: null }).guestNotice ?? null;
+  expect(confirmation("Reserva confirmada: Ana García llega el 12 dic.")).toEqual({ provider: "airbnb", code: "HMABCD1234", name: "Ana García", rank: 2 });
+  expect(confirmation("Reservation confirmed - John O'Neil arrives Dec 12")).toMatchObject({ name: "John O'Neil", rank: 2 });
+  expect(confirmation("New booking confirmed! Ana arrives Dec 12")).toMatchObject({ name: "Ana", rank: 2 });
+  expect(confirmation("Fwd: Reserva confirmada - María José Pérez llegará el 3 de ene.")).toMatchObject({ name: "María José Pérez" });
+  // No code, two codes, an unrelated subject or a sender that is not Airbnb: nothing.
+  expect(confirmation("Reserva confirmada: Ana García llega el 12 dic.", "Sin código")).toBeNull();
+  expect(confirmation("Reserva confirmada: Ana García llega el 12 dic.", "HMABCD1234 y HMZZZZ9999")).toBeNull();
+  expect(confirmation("Tu cobro está en camino")).toBeNull();
+  expect(confirmation("Reserva confirmada: Ana García llega el 12 dic.", "HMABCD1234", "Ana <ana@gmail.com>")).toBeNull();
+  expect(confirmation("Reservation confirmed - Booking 123 arrives Dec 12")).toBeNull();
+  // The guest's own message header names the guest at a lower rank; the From name is never used.
+  expect(guestNotice("airbnb", "RE: Reserva HMABCD1234", "", "Ana")).toEqual({ provider: "airbnb", code: "HMABCD1234", name: "Ana", rank: 1 });
+  expect(guestNotice("airbnb", "RE: Reserva HMABCD1234", "", null)).toBeNull();
+  expect(guestNotice("booking", "Reserva confirmada: Ana llega", "HMABCD1234", "Ana")).toBeNull();
 });

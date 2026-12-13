@@ -1,9 +1,11 @@
 "use client";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Icon, Modal } from "@/cala/components/ui/primitives";
 import { useWorkspace } from "@/cala/features/workspace/context";
 import { shortDate, dateTime } from "@/cala/lib/format";
+import { useI18n } from "@/cala/lib/i18n";
 import {
+  calendarUnits,
   connector,
   looksLikeBrowser,
   otaGuides,
@@ -31,7 +33,7 @@ type SyncResult = {
   ignored?: number;
   conflicts?: { code: string; arrival: string; departure: string; source: string }[];
 };
-const steps = ["Qué conectar", "Calendario de la OTA", "Importar", "Calendario de CALA", "Listo"] as const;
+const steps = ["Unidad y canal", "Calendario de la OTA", "Importar", "Calendario de CALA", "Listo"] as const;
 
 export function OtaMark({ provider, size = "md" }: { provider: ConnectorProvider; size?: "sm" | "md" }) {
   const g = otaGuides[provider];
@@ -61,19 +63,14 @@ export function CalendarAssistant({
   initialProvider?: ConnectorProvider;
   onClose: () => void;
 }) {
-  const { data, can } = useWorkspace();
+  const { data, can, refresh: refreshWorkspace } = useWorkspace();
+  const { t } = useI18n();
   const propertyId = data.currentPropertyId;
-  const units = data.units.filter(
-    (u) =>
-      u.propertyId === propertyId &&
-      u.active &&
-      data.inventoryTypes.some((t) => t.id === u.inventoryTypeId && t.active),
-  );
-  const [unitId, setUnitId] = useState(initialUnitId ?? units[0]?.id ?? "");
+  const units = calendarUnits(data);
+  const [unitId, setUnitId] = useState(() => units.find((u) => u.id === initialUnitId)?.id ?? "");
   const [provider, setProvider] = useState<ConnectorProvider>(initialProvider ?? "airbnb");
-  const [step, setStep] = useState(initialUnitId && initialProvider ? 1 : 0);
+  const [step, setStep] = useState(unitId && initialProvider ? 1 : 0);
   const [url, setUrl] = useState("");
-  const [checking, setChecking] = useState(false);
   const [inspect, setInspect] = useState<Inspect | null>(null);
   const [inspectError, setInspectError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,7 +79,6 @@ export function CalendarAssistant({
   const [exportInfo, setExportInfo] = useState<{ url: string; events: number; shownAt: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const { state, refresh } = useConnectorState(propertyId, step === 3 ? 5000 : 0);
-  const checkSeq = useRef(0);
   const guide = otaGuides[provider];
   const unit = units.find((u) => u.id === unitId);
   const link = state?.links.find((l) => l.unitId === unitId && l.provider === provider);
@@ -92,7 +88,6 @@ export function CalendarAssistant({
   const proofSinceShown =
     fetchedByOta && exportInfo && fetchedByOta >= exportInfo.shownAt ? fetchedByOta : null;
 
-  // ---- live validation of the pasted link, on every change ----------------
   const trimmed = url.trim();
   const format = (() => {
     if (!trimmed) return { ok: false, message: "" };
@@ -103,7 +98,7 @@ export function CalendarAssistant({
       return { ok: false, message: "Eso no parece un enlace completo. Debe empezar por https://" };
     }
     if (parsed.protocol !== "https:") return { ok: false, message: "El enlace debe empezar por https://" };
-    if (/\/api\/cala\/ical/.test(parsed.pathname) || parsed.host === window.location.host)
+    if (/\/api\/cala\/ical/.test(parsed.pathname) || (typeof window !== "undefined" && parsed.host === window.location.host))
       return { ok: false, message: "Ese es el enlace de CALA. Aquí va el enlace que te da la OTA al «Exportar calendario»." };
     return { ok: true, message: "" };
   })();
@@ -120,26 +115,24 @@ export function CalendarAssistant({
     return null;
   })() as ConnectorProvider | null;
   const mismatch = detectedFromUrl && provider !== "other" && detectedFromUrl !== provider ? detectedFromUrl : null;
+  const checking = step === 1 && format.ok && !inspect && !inspectError;
 
   useEffect(() => {
-    setInspect(null);
-    setInspectError("");
-    if (!format.ok || step !== 1) return;
-    const seq = ++checkSeq.current;
+    if (!format.ok) return;
+    let cancelled = false;
     const t = window.setTimeout(async () => {
-      setChecking(true);
       try {
         const r = await connector<Inspect>("calendar.inspect", { propertyId, url: trimmed });
-        if (seq === checkSeq.current) setInspect(r);
+        if (!cancelled) setInspect(r);
       } catch (e) {
-        if (seq === checkSeq.current) setInspectError(e instanceof Error ? e.message : "No se pudo comprobar.");
-      } finally {
-        if (seq === checkSeq.current) setChecking(false);
+        if (!cancelled) setInspectError(e instanceof Error ? e.message : "No se pudo comprobar.");
       }
     }, 600);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trimmed, step, propertyId]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [format.ok, trimmed, propertyId]);
 
   const overlaps = inspect
     ? data.reservations.filter(
@@ -152,13 +145,14 @@ export function CalendarAssistant({
     : [];
 
   async function connect() {
+    if (!unit || !inspect || mismatch || busy) return;
     setBusy(true);
     setError("");
     setSync(null);
     try {
       const r = await connector<SyncResult>("calendar.connect", { propertyId, unitId, provider, url: trimmed });
       setSync(r);
-      await refresh();
+      await Promise.allSettled([refresh(), refreshWorkspace()]);
       if (!r.ok) setError(r.error ?? "No pudimos importar el calendario.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "No pudimos conectar el calendario.");
@@ -167,6 +161,7 @@ export function CalendarAssistant({
     }
   }
   async function loadExport(rotate = false) {
+    if (!unit || busy) return;
     setBusy(true);
     setError("");
     try {
@@ -179,6 +174,23 @@ export function CalendarAssistant({
       setBusy(false);
     }
   }
+  function updateUrl(next: string) {
+    setUrl(next);
+    if (next.trim() === trimmed) return;
+    setInspect(null);
+    setInspectError("");
+    setSync(null);
+  }
+
+  function changeTarget(nextUnit: string, nextProvider: ConnectorProvider, nextUrl = "") {
+    if (nextUnit === unitId && nextProvider === provider) return;
+    setUnitId(nextUnit);
+    setProvider(nextProvider);
+    updateUrl(nextUrl);
+    setSync(null);
+    setExportInfo(null);
+    setCopied(false);
+  }
   function go(next: number) {
     setError("");
     setStep(next);
@@ -187,76 +199,96 @@ export function CalendarAssistant({
 
   if (!can("channel.manage"))
     return (
-      <Modal title="Asistente de calendarios" onClose={onClose}>
+      <Modal title={t("Asistente de calendarios")} onClose={onClose}>
         <p>Conectar calendarios requiere el permiso «Gestionar canales». Pide a un administrador que lo haga.</p>
       </Modal>
     );
 
-  const canNext = [Boolean(unit), Boolean(inspect && !mismatch), Boolean(sync?.ok), true, true][step];
+  const canNext = Boolean(unit) && [true, Boolean(inspect && !inspectError && !mismatch), Boolean(sync?.ok), Boolean(exportInfo), true][step];
 
   return (
-    <Modal title="Asistente de calendarios" onClose={onClose} wide>
-      <div className="ota">
+    <Modal title={t("Asistente de calendarios")} onClose={onClose} wide>
+      <div className="ota calendar-assistant">
         <ol className="ota-steps" aria-label="Progreso">
           {steps.map((label, i) => (
             <li key={label} className={`${i === step ? "is-current" : ""}${i < step ? " is-done" : ""}`} aria-current={i === step ? "step" : undefined}>
               <span>{i < step ? <Icon name="check" size={12} /> : i + 1}</span>
-              <small>{label}</small>
+              <small>{t(label)}</small>
             </li>
           ))}
         </ol>
         <div className="ota-progress" style={{ width: `${(step / (steps.length - 1)) * 100}%` }} aria-hidden="true" />
+        {step > 0 && unit && (
+          <p className="calendar-target">
+            <Icon name="calendar" size={16} />
+            <span>{unit.label} <span className="muted">/ {t(guide.label)}</span></span>
+          </p>
+        )}
+        {step > 0 && !unit && (
+          <p className="notice warning" role="status">
+            {t("Esta unidad ya no está disponible. Vuelve atrás y elige otra.")}
+          </p>
+        )}
         <section className="ota-body ota-fwd" key={step}>
           {step === 0 && (
             <>
-              <h3>¿Qué calendario quieres sincronizar?</h3>
-              <p className="muted">
-                Cada habitación o casa se conecta por separado con cada OTA. Así, una reserva en la OTA bloquea esa fecha en CALA, y una reserva en CALA la bloquea en la OTA.
-              </p>
-              {!units.length && <p className="notice warning">Primero crea una habitación o casa en Inventario.</p>}
+              <h3>{t("¿A qué unidad pertenece este calendario?")}</h3>
               <label className="field">
-                <span>Habitación o casa</span>
-                <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+                <span>{t("Unidad del calendario")}</span>
+                <select value={unit?.id ?? ""} disabled={!units.length} onChange={(e) => changeTarget(e.target.value, provider)}>
+                  <option value="" disabled>{t("Selecciona una unidad")}</option>
                   {units.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.name}
+                      {u.label}
                     </option>
                   ))}
                 </select>
               </label>
-              <div className="ota-grid">
-                {otaOrder.map((p) => {
-                  const l = state?.links.find((x) => x.unitId === unitId && x.provider === p);
-                  const f = state?.feeds.find((x) => x.unitId === unitId && x.provider === p);
-                  const status = !l
-                    ? "Sin conectar"
-                    : l.status === "error"
-                      ? "Error al leer · revisar"
-                      : f?.lastFetchedAt
-                        ? "Conectado en ambos sentidos"
-                        : "Falta pegar el enlace de CALA";
-                  return (
-                    <button
-                      type="button"
-                      key={p}
-                      className={`ota-card${provider === p ? " is-selected" : ""}`}
-                      aria-pressed={provider === p}
-                      onClick={() => setProvider(p)}
-                    >
-                      <OtaMark provider={p} />
-                      <strong>{otaGuides[p].label}</strong>
-                      <small>{status}</small>
-                    </button>
-                  );
-                })}
-              </div>
-              {otaGuides[provider].note && <p className="notice">{otaGuides[provider].note}</p>}
+              <p className={units.length ? "muted" : "notice warning"}>
+                {t(units.length
+                  ? "Elige la habitación o el alojamiento que corresponde al calendario. Sus fechas ocupadas se aplicarán a esa unidad."
+                  : "Activa o crea una unidad en Inventario para conectar un calendario.")}
+              </p>
+              {unit && (
+                <fieldset className="calendar-providers">
+                  <legend>{t("¿De dónde viene el calendario?")}</legend>
+                  <div className="ota-grid">
+                    {otaOrder.map((p) => {
+                      const l = state?.links.find((x) => x.unitId === unitId && x.provider === p);
+                      const f = state?.feeds.find((x) => x.unitId === unitId && x.provider === p);
+                      const status = !l
+                        ? "Sin conectar"
+                        : l.status === "error"
+                          ? "Error al leer · revisar"
+                          : l.status === "pending"
+                            ? "Pendiente de sincronizar"
+                            : f?.lastFetchedAt && !looksLikeBrowser(f.agent)
+                              ? "Conectado en ambos sentidos"
+                              : "Falta confirmar la lectura del enlace de CALA";
+                      return (
+                        <button
+                          type="button"
+                          key={p}
+                          className={`ota-card${provider === p ? " is-selected" : ""}`}
+                          aria-pressed={provider === p}
+                          onClick={() => changeTarget(unitId, p)}
+                        >
+                          <OtaMark provider={p} />
+                          <strong>{t(otaGuides[p].label)}</strong>
+                          <small>{t(status)}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
+              {unit && guide.note && <p className="notice">{t(guide.note)}</p>}
             </>
           )}
-          {step === 1 && (
+          {step === 1 && unit && (
             <>
               <h3>
-                Copia el calendario de {guide.label} para «{unit?.name}»
+                {t("Copia el calendario de {label} para «{unit}»", { label: t(guide.label), unit: unit.label })}
               </h3>
               <ol className="cx-steps">
                 {guide.exportSteps.map((s) => (
@@ -278,7 +310,7 @@ export function CalendarAssistant({
                   value={url}
                   placeholder={guide.urlExample}
                   aria-invalid={Boolean(trimmed) && !format.ok}
-                  onChange={(e) => setUrl(e.target.value)}
+                  onChange={(e) => updateUrl(e.target.value)}
                 />
               </label>
               {link && !trimmed && (
@@ -298,7 +330,7 @@ export function CalendarAssistant({
                   <p>
                     Este enlace es de {otaGuides[mismatch].label}, no de {guide.label}.
                   </p>
-                  <button type="button" className="button secondary" onClick={() => setProvider(mismatch)}>
+                  <button type="button" className="button secondary" onClick={() => changeTarget(unitId, mismatch, url)}>
                     Es de {otaGuides[mismatch].label}, cambiar
                   </button>
                 </div>
@@ -349,11 +381,15 @@ export function CalendarAssistant({
               )}
             </>
           )}
-          {step === 2 && (
+          {step === 2 && unit && (
             <>
               <h3>Importar a CALA</h3>
               <p className="muted">
-                CALA guardará el enlace y bloqueará en «{unit?.name}» cada fecha ocupada en {guide.label}. Después revisa el calendario de forma automática; si {guide.label} cancela una reserva, la fecha se libera.
+                {t("CALA guardará el enlace y bloqueará en «{unit}» cada fecha ocupada en {label}. Después revisa el calendario de forma automática; si {label2} cancela una reserva, la fecha se libera.", {
+                  unit: unit.label,
+                  label: t(guide.label),
+                  label2: t(guide.label),
+                })}
               </p>
               {!sync && (
                 <button type="button" className="button primary" disabled={busy} onClick={() => void connect()}>
@@ -397,11 +433,11 @@ export function CalendarAssistant({
               )}
             </>
           )}
-          {step === 3 && (
+          {step === 3 && unit && (
             <>
               <h3>Ahora al revés: CALA → {guide.label}</h3>
               <p className="muted">
-                Este enlace es solo para {guide.label} y «{unit?.name}». Contiene tus reservas de CALA y de otras OTAs (sin nombres ni precios).
+                Este enlace es solo para {guide.label} y «{unit.label}». Contiene tus reservas de CALA y de otras OTAs (sin nombres ni precios).
               </p>
               {exportInfo ? (
                 <>
@@ -450,7 +486,7 @@ export function CalendarAssistant({
                     </button>
                   </details>
                 </>
-              ) : (
+              ) : busy && (
                 <p className="ota-inline" role="status">
                   <Icon name="spinner" size={16} />
                   Preparando y comprobando tu enlace…
@@ -472,7 +508,7 @@ export function CalendarAssistant({
                 <Icon name={fetchedByOta ? "check" : "sync"} size={34} />
               </span>
               <h3>
-                {fetchedByOta ? `«${unit?.name}» y ${guide.label} están sincronizados` : `Casi listo con ${guide.label}`}
+                {fetchedByOta && unit ? `«${unit.label}» y ${guide.label} están sincronizados` : `Casi listo con ${guide.label}`}
               </h3>
               <ul className="ota-verify cx-final">
                 <li className={link?.status === "ok" ? "is-ok" : "is-bad"}>
@@ -507,13 +543,13 @@ export function CalendarAssistant({
             ) : (
               <span />
             )}
-            <span className="row">
-              {step === 3 && !fetchedByOta && (
+            <span className="row wrap">
+              {step === 3 && unit && !busy && !fetchedByOta && (
                 <button type="button" className="button secondary" onClick={() => go(4)}>
                   Lo haré después
                 </button>
               )}
-              {step === 1 && link && !trimmed && (
+              {step === 1 && unit && link && !trimmed && (
                 <button type="button" className="button secondary" onClick={() => go(3)}>
                   Mantener el actual
                 </button>

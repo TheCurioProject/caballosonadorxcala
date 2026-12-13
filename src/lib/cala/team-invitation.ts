@@ -68,7 +68,9 @@ export async function checkInvite(admin: Admin, value: string) {
   if (!parsed) throw invalid();
   const { data, error } = await admin.auth.admin.getUserById(parsed.userId);
   if (error || !data.user) throw invalid();
-  const pending = pendingInviteOf(data.user);
+  // An activated account keeps its own password whatever old link turns up
+  // (they may have confirmed the address by signing up, or changed it since).
+  const pending = data.user.email_confirmed_at ? null : pendingInviteOf(data.user);
   if (!pending) throw invalid();
   const expected = Buffer.from(pending.hash, "hex");
   const given = Buffer.from(hashOf(parsed.token), "hex");
@@ -104,6 +106,16 @@ export async function acceptInvite(admin: Admin, user: User, password: string) {
   }
 }
 
+/**
+ * A name inside an e-mail that CALA sends to someone else: text that a mail
+ * client would turn into a link is not a name.
+ */
+export function plainName(value: string, fallback: string) {
+  const name = value.replace(/[\p{Cc}\p{Cf}<>]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const linked = /:\/\/|www\.|@|[a-z0-9-]\.(com|net|org|mx|io|co|me|info|xyz|top|site|online|app|dev|link|click|shop|store|live|ru|cn|tk)\b/i;
+  return name && !linked.test(name) ? name : fallback;
+}
+
 function escapeHtml(value: string) {
   return value.replace(
     /[&<>"']/g,
@@ -122,24 +134,27 @@ export async function sendInviteEmail(input: {
   link: string;
   locale: "es" | "en";
 }) {
+  const name = plainName(input.name, input.to.split("@")[0]);
+  const inviter = plainName(input.inviter, "CALA");
   const copy =
     input.locale === "en"
       ? {
           subject: "Activate your CALA account · Casa Caballo Soñador",
-          title: `Hi ${input.name}`,
-          body: `${input.inviter} added you to the Casa Caballo Soñador team in CALA. To activate your account, press the button and choose your own password. After that you can sign in with your email and that password. The link is valid for 7 days and works only once.`,
+          title: `Hi ${name}`,
+          body: `${inviter} added you to the Casa Caballo Soñador team in CALA. To activate your account, press the button and choose your own password. After that you can sign in with your email and that password. The link is valid for 7 days and works only once.`,
           button: "Activate my account",
           ignore: "If you weren't expecting this email, you can ignore it: the account stays inactive.",
         }
       : {
           subject: "Activa tu cuenta de CALA · Casa Caballo Soñador",
-          title: `Hola, ${input.name}`,
-          body: `${input.inviter} te añadió al equipo de Casa Caballo Soñador en CALA. Para activar tu cuenta, pulsa el botón y elige tu propia contraseña. Después podrás iniciar sesión con tu correo y esa contraseña. El enlace es válido durante 7 días y sirve una sola vez.`,
+          title: `Hola, ${name}`,
+          body: `${inviter} te añadió al equipo de Casa Caballo Soñador en CALA. Para activar tu cuenta, pulsa el botón y elige tu propia contraseña. Después podrás iniciar sesión con tu correo y esa contraseña. El enlace es válido durante 7 días y sirve una sola vez.`,
           button: "Activar mi cuenta",
           ignore: "Si no esperabas este correo, puedes ignorarlo: la cuenta seguirá sin activar.",
         };
   if (!process.env.RESEND_API_KEY) {
-    console.info(`[CALA invite] Enlace para ${input.to}: ${input.link}`);
+    // Whoever has the link activates the account: never in production logs.
+    if (process.env.NODE_ENV !== "production") console.info(`[CALA invite] Enlace para ${input.to}: ${input.link}`);
     return false;
   }
   const from =

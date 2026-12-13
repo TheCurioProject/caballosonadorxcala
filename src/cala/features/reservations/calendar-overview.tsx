@@ -11,7 +11,7 @@ import {
 } from "@/cala/domain/calendar/layout";
 import { addDays } from "@/cala/domain/shared/dates";
 import { guestName } from "./components";
-import { calendarRows } from "./calendar-shared";
+import { calendarRows, otaCalendarLabel, otaCalendarTone } from "./calendar-shared";
 import type { CalendarRange } from "./calendar-actions";
 import { shortDate } from "@/cala/lib/format";
 
@@ -99,6 +99,8 @@ export function CalendarOverview({
                 );
                 const occupied = held.reservations.length > 0,
                   blocked = held.blocks.length > 0;
+                const otaBlock = held.blocks.find((block) => block.otaImport);
+                const otaLabel = otaCalendarLabel(otaBlock);
                 return (
                   <button
                     key={day}
@@ -133,12 +135,17 @@ export function CalendarOverview({
                     }}
                     onClick={() => setSelected(day)}
                     className={`${day.slice(0, 7) !== month.slice(0, 7) ? "outside" : ""} ${occupied ? "occupied" : ""} ${blocked ? "blocked" : ""} ${day === data.today ? "today" : ""}`}
-                    aria-label={`${day}, ${matching.length} estancias coincidentes${occupied ? ", ocupado" : ""}${blocked ? ", bloqueado" : ""}`}
+                    aria-label={`${day}, ${matching.length} estancias coincidentes${occupied ? ", ocupado" : ""}${blocked ? ", bloqueado" : ""}${otaLabel ? ` · ${otaLabel}` : ""}`}
+                    title={otaLabel}
                   >
                     <strong>{Number(day.slice(8))}</strong>
-                    <small>
+                    <small
+                      className={otaLabel && blocked ? "ota-calendar-label ota-channel" : undefined}
+                      style={otaLabel && blocked ? otaCalendarTone(otaBlock) : undefined}
+                      data-no-translate={otaLabel ? true : undefined}
+                    >
                       {blocked
-                        ? "Bloq."
+                        ? otaLabel ?? "Bloq."
                         : matching.length
                           ? `${matching.length} est.`
                           : occupied
@@ -187,7 +194,7 @@ export function CalendarOverview({
                   onBlock(b.id);
                 }}
               >
-                Bloqueo · {b.reason}
+                {b.otaGuestName ? <><strong data-no-translate>{b.otaGuestName}</strong> · {b.reason}</> : <>Bloqueo · {b.reason}</>}
               </button>
             ))}
           </div>

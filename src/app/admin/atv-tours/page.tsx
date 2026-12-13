@@ -8,6 +8,7 @@ import { AdminConfirmModal } from '@/components/admin/AdminConfirmModal';
 import { AdminToast } from '@/components/admin/AdminToast';
 import { SiteModulePortal } from '@/components/admin/SiteModulePortal';
 import { prepareImage } from '@/lib/prepareImage';
+import { activePricing, pricingLines, tourTotal, type TourPricing } from '@/lib/tourPricing';
 
 type Lang = 'es' | 'en';
 type Pair = { es: string; en: string };
@@ -71,8 +72,15 @@ export default function AtvToursAdmin() {
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // Price shared by every tour (null while its migration is pending).
+  const [pricing, setPricing] = useState<TourPricing | null>(null);
+  const shared = activePricing(pricing);
 
   const load = useCallback(async () => {
+    fetch('/api/admin/tours/pricing/', { cache: 'no-store' })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => setPricing(data && typeof data.basePrice === 'number' ? data : null))
+      .catch(() => setPricing(null));
     try {
       const res = await fetch('/api/admin/tours/', { cache: 'no-store' });
       if (res.status === 503) { setPending(true); return; }
@@ -129,7 +137,7 @@ export default function AtvToursAdmin() {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
-    const price = Number(draft.price);
+    const price = shared && draft.price.trim() === '' ? 0 : Number(draft.price);
     if (!draft.title.es.trim() && !draft.title.en.trim()) return setFormError('Escribe el nombre del tour.');
     if (!Number.isFinite(price) || price < 0) return setFormError('Escribe un precio por persona válido.');
     setSaving(true);
@@ -224,6 +232,8 @@ export default function AtvToursAdmin() {
           <p className="text-gray-500 text-sm mt-1">Mientras tanto, la página de tours sigue mostrando su contenido actual.</p>
         </div>
       ) : (
+        <>
+        {pricing && <PricingPanel pricing={pricing} onSaved={(p, message) => { setPricing(p); setToast({ message, type: 'success' }); }} onError={message => setToast({ message, type: 'error' })} />}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {tours.map((tour, index) => (
             <motion.div
@@ -256,8 +266,14 @@ export default function AtvToursAdmin() {
                 </div>
                 <p className="text-gray-500 text-sm line-clamp-3 mb-4 flex-grow" data-no-translate>{tour.summary.es || tour.summary.en}</p>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[#9B7E67] font-medium mb-4">
-                  <span data-no-translate>{money(tour.pricePerPax)}</span>
-                  <span className="text-gray-400">por persona</span>
+                  {shared ? (
+                    <span className="text-gray-500">Precio común de los tours</span>
+                  ) : (
+                    <>
+                      <span data-no-translate>{money(tour.pricePerPax)}</span>
+                      <span className="text-gray-400">por persona</span>
+                    </>
+                  )}
                   {tour.duration.es && <span className="flex items-center gap-1 text-gray-500" data-no-translate><Clock size={14} />{tour.duration.es}</span>}
                 </div>
                 <div className="flex justify-between items-center gap-3 pt-4 border-t border-gray-100 mt-auto">
@@ -289,6 +305,7 @@ export default function AtvToursAdmin() {
             </div>
           )}
         </div>
+        </>
       )}
 
       <SiteModulePortal>
@@ -362,10 +379,16 @@ export default function AtvToursAdmin() {
                   </div>
 
                   <div className="pt-6 border-t border-gray-100 grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className={label} htmlFor="tour-price">Precio por persona (MXN)</label>
-                      <input id="tour-price" type="number" inputMode="decimal" min={0} step="1" value={draft.price} onChange={e => set('price', e.target.value)} className={field} placeholder="1000" />
-                    </div>
+                    {shared ? (
+                      <div className="text-sm text-gray-500 bg-gray-50 p-4 rounded-xl border border-gray-100">
+                        Este tour usa el precio común de los tours: {pricingLines(shared, 'es', money).slice(0, 2).join(' ')}.
+                      </div>
+                    ) : (
+                      <div>
+                        <label className={label} htmlFor="tour-price">Precio por persona (MXN)</label>
+                        <input id="tour-price" type="number" inputMode="decimal" min={0} step="1" value={draft.price} onChange={e => set('price', e.target.value)} className={field} placeholder="1000" />
+                      </div>
+                    )}
                     <div className="flex items-center gap-3 bg-gray-50 p-4 rounded-xl border border-gray-100 self-end">
                       <button
                         type="button"
@@ -451,5 +474,95 @@ export default function AtvToursAdmin() {
       <AdminToast isOpen={Boolean(toast)} message={toast?.message ?? ''} type={toast?.type} onClose={() => setToast(null)} />
       </SiteModulePortal>
     </div>
+  );
+}
+
+/** "Precio de los tours": one group price for every tour, shown on /tours and charged at checkout. */
+function PricingPanel({ pricing, onSaved, onError }: { pricing: TourPricing; onSaved: (p: TourPricing, message: string) => void; onError: (message: string) => void }) {
+  const [form, setForm] = useState({
+    enabled: pricing.enabled,
+    basePrice: String(pricing.basePrice),
+    basePeople: String(pricing.basePeople),
+    extraPrice: String(pricing.extraPrice),
+    noteEs: pricing.note.es,
+    noteEn: pricing.note.en,
+  });
+  const [saving, setSaving] = useState(false);
+  const value: TourPricing = {
+    enabled: form.enabled,
+    basePrice: Number(form.basePrice),
+    basePeople: Math.round(Number(form.basePeople)),
+    extraPrice: Number(form.extraPrice),
+    note: { es: form.noteEs.trim(), en: form.noteEn.trim() },
+  };
+  const valid = [value.basePrice, value.extraPrice].every(n => Number.isFinite(n) && n >= 0 && n <= 1_000_000) && value.basePeople >= 1 && value.basePeople <= 20;
+  const change = (key: keyof typeof form, v: string | boolean) => setForm(f => ({ ...f, [key]: v }));
+  const save = async () => {
+    if (!valid) return onError('Revisa los precios: deben ser números positivos y de 1 a 20 personas incluidas.');
+    setSaving(true);
+    try {
+      const res = await fetch('/api/admin/tours/pricing/', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo guardar el precio.');
+      onSaved(data, 'Precio de los tours guardado. Ya se ve en la web y se cobra así.');
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 mb-8">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
+        <div className="flex-1 min-w-[16rem]">
+          <h2 className="font-serif text-xl text-[#2C2927]">Precio de los tours</h2>
+          <p className="text-gray-500 text-sm mt-1">Un mismo precio por grupo para todos los tours. Se muestra en el recuadro «Precios» de la página de tours y se cobra así en las reservas.</p>
+        </div>
+        <label className="flex items-center gap-3 text-sm text-gray-700 cursor-pointer">
+          <input type="checkbox" checked={form.enabled} onChange={e => change('enabled', e.target.checked)} className="w-5 h-5 accent-[#9B7E67]" />
+          Usar precio por grupo
+        </label>
+      </div>
+      {form.enabled ? (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className={label} htmlFor="pricing-base">Precio base (MXN)</label>
+              <input id="pricing-base" type="number" inputMode="decimal" min={0} step="1" value={form.basePrice} onChange={e => change('basePrice', e.target.value)} className={field} />
+            </div>
+            <div>
+              <label className={label} htmlFor="pricing-people">Personas incluidas</label>
+              <input id="pricing-people" type="number" min={1} max={20} step="1" value={form.basePeople} onChange={e => change('basePeople', e.target.value)} className={field} />
+            </div>
+            <div>
+              <label className={label} htmlFor="pricing-extra">Cada persona adicional (MXN)</label>
+              <input id="pricing-extra" type="number" inputMode="decimal" min={0} step="1" value={form.extraPrice} onChange={e => change('extraPrice', e.target.value)} className={field} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+            <div>
+              <label className={label} htmlFor="pricing-note-es">Nota opcional (español)</label>
+              <input id="pricing-note-es" type="text" maxLength={300} value={form.noteEs} onChange={e => change('noteEs', e.target.value)} className={field} placeholder="Ej. Precio por tour, no por vehículo" />
+            </div>
+            <div>
+              <label className={label} htmlFor="pricing-note-en">Nota opcional (inglés)</label>
+              <input id="pricing-note-en" type="text" maxLength={300} value={form.noteEn} onChange={e => change('noteEn', e.target.value)} className={field} placeholder="E.g. Price per tour, not per vehicle" />
+            </div>
+          </div>
+          {valid && (
+            <p className="text-sm text-gray-500 mt-4" data-no-translate>
+              Ejemplos: {[1, 2, 3, 4, 5].map(n => `${n} ${n === 1 ? 'persona' : 'personas'} = ${money(tourTotal(value, 0, n))}`).join(' · ')}
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="text-sm text-gray-500">Desactivado: cada tour cobra su propio precio por persona.</p>
+      )}
+      <div className="mt-4">
+        <button type="button" onClick={() => void save()} disabled={saving} className="bg-[#9B7E67] text-white px-5 py-2.5 rounded-lg hover:bg-[#8A6D56] transition-colors disabled:opacity-60">
+          {saving ? 'Guardando…' : 'Guardar precio'}
+        </button>
+      </div>
+    </section>
   );
 }

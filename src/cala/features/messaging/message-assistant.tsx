@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Modal } from "@/cala/components/ui/primitives";
+import Link from "next/link";
 import { useWorkspace } from "@/cala/features/workspace/context";
 import { dateTime } from "@/cala/lib/format";
 import {
@@ -14,34 +15,35 @@ import {
 } from "@/cala/features/integrations/connectors";
 import { copyText, OtaMark } from "@/cala/features/integrations/calendar-assistant";
 import { smtpPreset } from "@/lib/cala/connectors/smtp-presets";
+import {
+  gmailFilter,
+  gmailForwardingUrl,
+  gmailSearchUrl,
+  isPersonalMicrosoft,
+  mailAppFor,
+  mailApps,
+  noticeDomains,
+  outlookRulesUrl,
+  type MailApp,
+} from "./mail-apps";
 
-const steps = ["Conectar", "Reenvío", "Comprobar", "Responder", "Listo"] as const;
+const steps = ["Tu correo", "Reenvío", "Comprobar", "Responder", "Listo"] as const;
 /** Step where the host connects the mailbox CALA replies from. */
 export const SENDER_STEP = 3;
 const mailOtas: ConnectorProvider[] = ["airbnb", "booking", "vrbo", "expedia"];
-type MailApp = "gmail" | "outlook" | "other";
-
-function mailAppFor(email: string): MailApp | null {
-  const domain = email.trim().toLowerCase().split("@")[1] ?? "";
-  if (!domain) return null;
-  // TELUS e-mail runs on Google Workspace: same settings screens as Gmail.
-  if (/^(gmail|googlemail)\.com$/.test(domain) || /^(telus|telusplanet)\.net$/.test(domain)) return "gmail";
-  if (/^(outlook|hotmail|live|msn)\.[a-z.]+$/.test(domain)) return "outlook";
-  return "other";
-}
-
 /**
- * Connects only OTA guest messages, through e-mail forwarding. Every step is
- * proven with real data: Resend configured by CALA itself, the forwarding
- * confirmation and a real OTA e-mail arriving at the CALA address.
+ * Connects only OTA guest messages, through e-mail forwarding. Made for hosts:
+ * what CALA needs on its side (domain, provider, webhook) is set up by CALA's
+ * team and never shown here. Every step is proven with real data.
  */
 export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => void; initialStep?: number }) {
   const { data, can } = useWorkspace();
   const propertyId = data.currentPropertyId;
   const [step, setStep] = useState(initialStep);
   const [otas, setOtas] = useState<ConnectorProvider[]>(["airbnb", "booking"]);
-  const [receiving, setReceiving] = useState("");
   const [email, setEmail] = useState("");
+  const [chosenApp, setChosenApp] = useState<MailApp | null>(null);
+  const [rulesDone, setRulesDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
@@ -55,15 +57,16 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
   const [smtpPort, setSmtpPort] = useState(465);
   const [editSender, setEditSender] = useState(false);
   const [senderProved, setSenderProved] = useState(false);
-  const [forwardSince] = useState(() => new Date(Date.now() - 30 * 60000).toISOString());
+  const [openedAt] = useState(() => Date.now());
+  const forwardSince = new Date(openedAt - 30 * 60000).toISOString();
   const { state, refresh } = useConnectorState(propertyId, step === 1 || step === 2 ? 4000 : 0);
-  const mail = state?.mail;
-  const ready = Boolean(mail?.apiKey && mail.receiving && mail.webhook);
+  const ready = Boolean(state?.mail.ready);
   const address = state?.inbox?.address ?? null;
-  const app = mailAppFor(email);
+  const app = chosenApp ?? mailAppFor(email);
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
-  const domains = otas.map((o) => otaGuides[o].mailDomain).filter(Boolean);
-  const filter = `from:(${domains.join(" OR ")})`;
+  const domains = noticeDomains(otas);
+  const filter = gmailFilter(domains);
+  const otaNames = listOf(otas.map((o) => otaGuides[o].label));
   const forwarding = state?.emails.find((e) => e.kind === "forwarding" && e.receivedAt >= forwardSince);
   const forwardingInfo = (() => {
     try {
@@ -74,9 +77,11 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
   })();
   const testEmails = testSince ? (state?.emails ?? []).filter((e) => e.receivedAt >= testSince) : [];
   const testOk = testEmails.find((e) => e.kind === "message");
-  const selfTestOk = selfTest
-    ? (state?.emails ?? []).find((e) => isSelfTestEmail(e) && Boolean(e.subject?.endsWith(selfTest.nonce)))
-    : undefined;
+  // Proved in the last day: no need to send (and pay for) another test.
+  const selfTestOk =
+    (selfTest && (state?.emails ?? []).find((e) => isSelfTestEmail(e) && Boolean(e.subject?.endsWith(selfTest.nonce)))) ||
+    (state?.emails ?? []).find((e) => isSelfTestEmail(e) && Date.parse(e.receivedAt) > openedAt - 86_400_000);
+  const firstMessage = state?.emails.find((e) => e.kind === "message");
   const anyForwarding = state?.emails.find((e) => e.kind === "forwarding");
   const sender = state?.sender ?? null;
   const fromEmail = (senderEmail || sender?.email || email).trim().toLowerCase();
@@ -84,7 +89,8 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
   const preset = fromOk ? smtpPreset(fromEmail) : null;
   const appPassword = password.replace(/\s+/g, "");
   const showSenderForm = !sender || editSender;
-  const receivingFormat = /^([^\s@]+@)?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(receiving.trim());
+  // Microsoft accounts answer with «Copiar y abrir»: there is nothing to connect.
+  const noSending = fromOk && isPersonalMicrosoft(fromEmail);
 
   async function run(work: () => Promise<unknown>) {
     setBusy(true);
@@ -98,10 +104,14 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
       setBusy(false);
     }
   }
-  const connect = () =>
+  /** Their private address is created on its own, without a step for it. */
+  const start = () =>
     run(async () => {
-      if (!ready) await connector("mail.configure", { propertyId, domain: receiving.trim() });
-      if (!state?.inbox) await connector("inbox.enable", { propertyId });
+      if (!address) {
+        await connector("inbox.enable", { propertyId });
+        await refresh();
+      }
+      setStep(1);
     });
   const connectSender = () =>
     run(async () => {
@@ -128,21 +138,24 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
       window.setTimeout(() => setCopied(""), 2500);
     }
   }
-  /** CALA mails its own address: proves Resend receiving + webhook + database without waiting for a guest. */
+  /** CALA mails its own address: proves the whole way in without waiting for a guest. */
   const sendSelfTest = () =>
     run(async () => {
       setSelfTestSlow(false);
       setSelfTest(await connector<{ nonce: string; sentAt: string }>("inbox.selftest", { propertyId }));
       window.setTimeout(() => setSelfTestSlow(true), 60000);
     });
-  function go(next: number) {
+  function go(target: number) {
     setError("");
+    // Opened straight at «Responder»: going back needs to know their e-mail first.
+    const next = target > 0 && target < SENDER_STEP && !app ? 0 : target;
     if (next === 2 && !testSince) setTestSince(new Date(Date.now() - 5000).toISOString());
-    if (next === 2 && !selfTest && !busy) void sendSelfTest();
-    setStep(next);
+    if (next === 2 && !selfTest && !selfTestOk && !firstMessage && !busy) void sendSelfTest();
+    if (next === 1 && step === 0) void start();
+    else setStep(next);
   }
   const copyButton = (key: string, text: string, label = "Copiar") => (
-    <button type="button" className="button secondary" onClick={() => void copy(key, text)}>
+    <button key={key} type="button" className="button secondary" onClick={() => void copy(key, text)}>
       <Icon name={copied === key ? "check" : "copy"} size={16} />
       {copied === key ? "Copiado" : label}
     </button>
@@ -153,6 +166,39 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
       {text}
     </li>
   );
+  /** Copies and opens the right screen in one press. */
+  const copyAndOpen = (key: string, text: string, href: string, label: string) => (
+    <a className="button primary" href={href} target="_blank" rel="noreferrer" onClick={() => void copy(key, text)}>
+      <Icon name={copied === key ? "check" : "external-link"} size={16} /> {label}
+    </a>
+  );
+  const task = (n: number, title: string, body: ReactNode, done = false) => (
+    <li className={done ? "is-done" : ""}>
+      <span className="cx-task-mark" aria-hidden="true">{done ? <Icon name="check" size={14} /> : n}</span>
+      <div>
+        <strong>{title}</strong>
+        {body}
+      </div>
+    </li>
+  );
+  const help = (
+    <p className="muted cx-help">
+      <span>¿Te atoras en algún paso?</span>{" "}
+      <Link href="/admin/soporte" onClick={onClose}>
+        Escríbenos y lo hacemos contigo
+      </Link>
+    </p>
+  );
+  const onComputer = (
+    <p className="ota-inline">
+      <Icon name="info" size={16} /> <span>Hazlo desde una computadora: la app del celular no muestra estas opciones. Puedes cerrar aquí y seguir después; tu dirección no cambia.</span>
+    </p>
+  );
+  // Each step starts at its top, also on a phone.
+  const body = useRef<HTMLElement>(null);
+  useEffect(() => {
+    body.current?.closest(".dialog-scroll")?.scrollTo({ top: 0 });
+  }, [step]);
   const addressBox = address && (
     <div className="cx-copy">
       <input readOnly value={address} aria-label="Dirección de CALA" onFocus={(e) => e.currentTarget.select()} />
@@ -167,11 +213,13 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
       </Modal>
     );
 
-  const verified = Boolean(testOk || selfTestOk);
-  const canNext = [ready && Boolean(address), emailOk, verified, true, true][step];
+  const verified = Boolean(testOk || selfTestOk || firstMessage);
+  // Nobody stays stuck because a test is slow: forwarding works on its own.
+  const canSkipTest = !verified && (selfTestSlow || Boolean(error));
+  const canNext = [ready && emailOk && Boolean(app), Boolean(address), verified || canSkipTest, true, true][step];
 
   return (
-    <Modal title="Asistente de mensajes de OTAs" onClose={onClose} wide>
+    <Modal title="Conectar mensajes" onClose={onClose} wide>
       <div className="ota">
         <ol className="ota-steps" aria-label="Progreso">
           {steps.map((label, i) => (
@@ -182,95 +230,84 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
           ))}
         </ol>
         <div className="ota-progress" style={{ width: `${(step / (steps.length - 1)) * 100}%` }} aria-hidden="true" />
-        <section className="ota-body ota-fwd" key={step}>
+        <section ref={body} className="ota-body ota-fwd" key={step}>
           {step === 0 && (
             <>
-              <h3>Mensajes de tus OTAs en CALA</h3>
+              <h3>Recibe aquí los mensajes de tus huéspedes</h3>
               <p className="muted">
-                Airbnb, Booking.com, Vrbo y Expedia te avisan por correo cuando un huésped escribe. Reenvías esos avisos a una dirección de CALA y cada mensaje aparece en la bandeja, unido a su reserva. Solo conecta mensajes.
+                Cuando un huésped te escribe en Airbnb, Booking.com, Vrbo o Expedia, te llega un aviso a tu correo. Vamos a pedirle a tu correo que mande esos avisos también a CALA. Se hace una sola vez y toma unos 5 minutos.
               </p>
-              <fieldset className="ota-fieldset">
-                <legend>¿De qué OTAs recibes mensajes?</legend>
-                <div className="ota-grid">
-                  {mailOtas.map((p) => (
-                    <button
-                      type="button"
-                      key={p}
-                      className={`ota-card${otas.includes(p) ? " is-selected" : ""}`}
-                      aria-pressed={otas.includes(p)}
-                      onClick={() => setOtas((o) => (o.includes(p) ? (o.length > 1 ? o.filter((x) => x !== p) : o) : [...o, p]))}
-                    >
-                      <OtaMark provider={p} />
-                      <strong>{otaGuides[p].label}</strong>
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
               {!state ? (
                 <p className="ota-inline" role="status">
                   <Icon name="spinner" size={16} /> Comprobando…
                 </p>
-              ) : !mail?.apiKey ? (
-                <div className="notice warning">
-                  <p>Falta la clave de Resend en el servidor (RESEND_API_KEY). Agrégala en Vercel → Settings → Environment Variables y vuelve a desplegar.</p>
-                  <button type="button" className="button secondary" onClick={() => void refresh()}>
-                    <Icon name="sync" size={16} /> Volver a comprobar
-                  </button>
+              ) : !ready ? (
+                <div className="notice">
+                  <p>Estamos terminando de preparar la recepción de mensajes de CALA. No tienes que hacer nada: en cuanto esté lista podrás conectarte aquí.</p>
+                  <div className="row wrap">
+                    <button type="button" className="button secondary" onClick={() => void refresh()}>
+                      <Icon name="sync" size={16} /> Volver a comprobar
+                    </button>
+                    <Link className="button secondary" href="/admin/soporte" onClick={onClose}>
+                      <Icon name="help" size={16} /> Escribir a soporte
+                    </Link>
+                  </div>
                 </div>
-              ) : ready && address ? (
-                <>
-                  <ul className="ota-verify">
-                    {check(true, `Resend conectado (@${mail.domain})`)}
-                    {check(true, "Tu dirección privada de CALA está lista")}
-                  </ul>
-                  {addressBox}
-                  <button type="button" className="button secondary" onClick={() => go(SENDER_STEP)}>
-                    <Icon name="email" size={16} />
-                    {sender ? `Responder desde ${sender.email}` : "Responder desde tu correo"}
-                  </button>
-                </>
               ) : (
                 <>
-                  {!ready && (<>
-                  <h4>Conecta Resend (una sola vez)</h4>
-                  <ol className="cx-steps">
-                    <li>
-                      Abre <a href="https://resend.com/emails/receiving" target="_blank" rel="noreferrer">Resend → Emails → Receiving</a>.
-                    </li>
-                    <li>Pulsa los tres puntos (⋯) → «Receiving address» y copia la dirección (termina en .resend.app).</li>
-                    <li>Pégala aquí y pulsa «Conectar». CALA crea el webhook en Resend por ti.</li>
-                  </ol>
-                  <label className="field">
-                    <span>Dirección de recepción de Resend</span>
-                    <input
-                      inputMode="email"
-                      spellCheck={false}
-                      value={receiving}
-                      placeholder="algo@abcd1234.resend.app"
-                      aria-invalid={Boolean(receiving) && !receivingFormat}
-                      onChange={(e) => setReceiving(e.target.value)}
-                    />
-                  </label>
-                  {mail?.suggestions?.length ? (
-                    <p className="muted">
-                      También puedes usar tu dominio con recepción activa:{" "}
-                      {mail.suggestions.map((d) => (
-                        <button key={d} type="button" className="button secondary" onClick={() => setReceiving(d)}>
-                          {d}
+                  <fieldset className="ota-fieldset">
+                    <legend>¿Dónde te escriben tus huéspedes?</legend>
+                    <div className="ota-grid">
+                      {mailOtas.map((p) => (
+                        <button
+                          type="button"
+                          key={p}
+                          className={`ota-card${otas.includes(p) ? " is-selected" : ""}`}
+                          aria-pressed={otas.includes(p)}
+                          onClick={() => setOtas((o) => (o.includes(p) ? (o.length > 1 ? o.filter((x) => x !== p) : o) : [...o, p]))}
+                        >
+                          <OtaMark provider={p} />
+                          <strong>{otaGuides[p].label}</strong>
                         </button>
                       ))}
-                    </p>
-                  ) : null}
-                  {receiving && !receivingFormat && (
-                    <p className="ota-inline bad">
-                      <Icon name="warning" size={16} /> Pega la dirección completa, por ejemplo algo@abcd1234.resend.app.
-                    </p>
+                    </div>
+                  </fieldset>
+                  <label className="field">
+                    <span>¿En qué correo recibes sus avisos?</span>
+                    <input
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      spellCheck={false}
+                      value={email}
+                      placeholder="tu@correo.com"
+                      aria-invalid={Boolean(email) && !emailOk}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setChosenApp(null);
+                      }}
+                    />
+                  </label>
+                  <p className="muted">{`Es el correo con el que entras a ${otaNames}.`}</p>
+                  {emailOk && (
+                    <fieldset className="ota-fieldset">
+                      <legend>¿Dónde abres ese correo?</legend>
+                      <div className="ota-grid">
+                        {mailApps.map(([key, label, hint]) => (
+                          <button type="button" key={key} className={`ota-card${app === key ? " is-selected" : ""}`} aria-pressed={app === key} onClick={() => setChosenApp(key)}>
+                            <strong>{label}</strong>
+                            <small>{hint}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
                   )}
-                  </>)}
-                  <button type="button" className="button primary" disabled={busy || (!mail?.receiving && !receivingFormat)} onClick={() => void connect()}>
-                    {busy ? <Icon name="spinner" size={16} /> : <Icon name="webhook" size={16} />}
-                    {busy ? "Conectando…" : "Conectar"}
-                  </button>
+                  {address && (
+                    <button type="button" className="button secondary" onClick={() => go(SENDER_STEP)}>
+                      <Icon name="email" size={16} />
+                      {sender ? `Responder desde ${sender.email}` : "Responder desde tu correo"}
+                    </button>
+                  )}
                 </>
               )}
               {error && (
@@ -282,126 +319,216 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
           )}
           {step === 1 && address && (
             <>
-              <h3>Reenvía los avisos a CALA</h3>
-              <label className="field">
-                <span>¿Con qué correo entras a {listOf(otas.map((o) => otaGuides[o].label))}?</span>
-                <input inputMode="email" autoComplete="email" value={email} placeholder="tu@correo.com" aria-invalid={Boolean(email) && !emailOk} onChange={(e) => setEmail(e.target.value)} />
-              </label>
-              {email && !emailOk && (
-                <p className="ota-inline bad">
-                  <Icon name="warning" size={16} /> Escribe el correo completo.
-                </p>
-              )}
-              {emailOk && app === "gmail" && (
+              <h3>{app === "yahoo" ? "Yahoo necesita un paso antes" : "Pide a tu correo que avise a CALA"}</h3>
+              {app === "gmail" && (
                 <>
-                  <ol className="cx-steps">
-                    <li>
-                      Abre <a href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noreferrer">Gmail → Configuración → Reenvío y correo POP/IMAP</a>.
-                    </li>
-                    <li>Pulsa «Añadir una dirección de reenvío», pega tu dirección de CALA y pulsa «Siguiente» → «Continuar».</li>
-                    <li>Gmail enviará un código a CALA. Aparecerá aquí abajo en unos segundos.</li>
-                  </ol>
-                  {addressBox}
-                  <ul className="ota-verify" aria-live="polite">
-                    {check(
-                      Boolean(forwardingInfo),
-                      forwardingInfo
-                        ? forwardingInfo.code
-                          ? `Gmail envió la confirmación ${timeAgo(forwarding!.receivedAt)}. Código: ${forwardingInfo.code}`
-                          : `Gmail envió la confirmación ${timeAgo(forwarding!.receivedAt)}`
-                        : "Esperando el código de confirmación de Gmail…",
-                      !forwardingInfo,
+                  {onComputer}
+                  <ol className="cx-tasks">
+                    {task(
+                      1,
+                      "Dale a Gmail tu dirección de CALA",
+                      <>
+                        {addressBox}
+                        {copyAndOpen("address-open", address, gmailForwardingUrl(email), "Copiar dirección y abrir Gmail")}
+                        <p className="muted">En Gmail pulsa «Agregar una dirección de reenvío», pega la dirección y acepta las dos ventanas que aparecen.</p>
+                      </>,
+                      Boolean(anyForwarding),
                     )}
-                  </ul>
-                  {forwardingInfo && (
-                    <div className="notice success">
-                      {forwardingInfo.code && (
-                        <p className="cx-code">
-                          <strong>{forwardingInfo.code}</strong> {copyButton("code", forwardingInfo.code, "Copiar código")}
-                        </p>
-                      )}
-                      {forwardingInfo.link ? (
-                        <a className="button primary" href={forwardingInfo.link} target="_blank" rel="noreferrer">
-                          <Icon name="external-link" size={16} /> Confirmar el reenvío en Gmail
-                        </a>
+                    {task(
+                      2,
+                      "Confirma el permiso",
+                      forwardingInfo ? (
+                        <>
+                          {forwardingInfo.link ? (
+                            <a className="button primary" href={forwardingInfo.link} target="_blank" rel="noreferrer">
+                              <Icon name="external-link" size={16} /> Confirmar en Gmail
+                            </a>
+                          ) : (
+                            <p>Escribe este código en Gmail, en la misma pantalla, y pulsa «Verificar».</p>
+                          )}
+                          {forwardingInfo.code && (
+                            <p className="cx-code">
+                              <strong>{forwardingInfo.code}</strong> {copyButton("code", forwardingInfo.code, "Copiar código")}
+                            </p>
+                          )}
+                          <p className="muted">Gmail pidió tu permiso. Pulsa «Confirmar» en la página que se abre.</p>
+                        </>
+                      ) : anyForwarding ? (
+                        <p className="muted">{`Gmail pidió tu permiso ${timeAgo(anyForwarding.receivedAt)}. Si ya lo confirmaste, sigue al paso 3.`}</p>
                       ) : (
-                        <p>Escribe el código en Gmail, en la misma pantalla de Reenvío, y pulsa «Verificar».</p>
-                      )}
-                    </div>
+                        <p className="ota-inline" role="status">
+                          <Icon name="spinner" size={16} /> Esperando a Gmail: el botón para confirmar aparecerá aquí solo.
+                        </p>
+                      ),
+                      Boolean(anyForwarding && !forwardingInfo),
+                    )}
+                    {task(
+                      3,
+                      "Elige qué avisos se envían",
+                      <>
+                        {copyAndOpen("filter", filter, gmailSearchUrl(email, filter), "Abrir la búsqueda en Gmail")}
+                        <ol className="cx-steps">
+                          <li>Verás tus avisos ya buscados. Pulsa el icono de opciones, a la derecha de la barra de búsqueda.</li>
+                          <li>Abajo, pulsa «Crear filtro».</li>
+                          <li>Marca «Reenviarlo a», elige la dirección de CALA y pulsa «Crear filtro».</li>
+                        </ol>
+                        <details className="cx-more">
+                          <summary>¿No se llenó la búsqueda?</summary>
+                          <p className="muted">Pega esto en la barra de búsqueda de Gmail:</p>
+                          <div className="cx-copy">
+                            <input readOnly value={filter} aria-label="Filtro de Gmail" onFocus={(e) => e.currentTarget.select()} />
+                            {copyButton("filter-copy", filter)}
+                          </div>
+                        </details>
+                        <p className="muted">Así CALA recibe solo los avisos de tus plataformas, nunca tu correo personal.</p>
+                      </>,
+                      rulesDone,
+                    )}
+                  </ol>
+                </>
+              )}
+              {app === "outlook" && (
+                <>
+                  {onComputer}
+                  <ol className="cx-tasks">
+                    {task(
+                      1,
+                      "Abre las reglas de Outlook",
+                      <>
+                        {addressBox}
+                        {copyAndOpen("address-open", address, outlookRulesUrl(email), "Copiar dirección y abrir Outlook")}
+                        <p className="muted">Pulsa «Agregar nueva regla» y ponle de nombre CALA.</p>
+                      </>,
+                    )}
+                    {task(
+                      2,
+                      "Elige qué avisos se envían",
+                      <>
+                        <p className="muted">En la condición elige «La dirección del remitente incluye» y agrega, uno por uno:</p>
+                        <div className="row wrap">{domains.map((d) => copyButton(d, d, d))}</div>
+                      </>,
+                    )}
+                    {task(
+                      3,
+                      "Envíalos a CALA",
+                      <p className="muted">En la acción elige «Redirigir a», pega tu dirección de CALA y guarda. Usa «Redirigir», no «Reenviar»: así puedes responder desde CALA.</p>,
+                      rulesDone,
+                    )}
+                  </ol>
+                  {!isPersonalMicrosoft(email) && <p className="muted">Si es un correo de empresa y Outlook no lo permite, pide a quien lo administra que active el reenvío externo.</p>}
+                </>
+              )}
+              {app === "yahoo" && (
+                <>
+                  <p>Yahoo solo reenvía avisos en su plan de pago. Lo más sencillo es usar otro correo:</p>
+                  <ol className="cx-tasks">
+                    {task(1, "Usa un correo de Gmail u Outlook", <p className="muted">{`Entra a ${otaNames} y cambia el correo de tu cuenta por uno de Gmail u Outlook. Si no tienes, crearlo es gratis.`}</p>)}
+                    {task(
+                      2,
+                      "Vuelve aquí con ese correo",
+                      <button type="button" className="button secondary" onClick={() => go(0)}>
+                        Escribir otro correo
+                      </button>,
+                    )}
+                  </ol>
+                  <p className="muted">Mientras tanto, reenvía a mano a tu dirección de CALA los avisos que quieras ver en la bandeja:</p>
+                  {addressBox}
+                </>
+              )}
+              {(app === "icloud" || app === "other") && (
+                <ol className="cx-tasks">
+                  {task(
+                    1,
+                    "Abre las reglas de tu correo",
+                    app === "icloud" ? (
+                      <>
+                        {copyAndOpen("address-open", address, "https://www.icloud.com/mail/", "Copiar dirección y abrir iCloud")}
+                        <p className="muted">En iCloud.com abre Ajustes → Reglas → Agregar regla. En iPhone: Ajustes → tu nombre → iCloud → Mail → Reglas.</p>
+                      </>
+                    ) : (
+                      <p className="muted">En la configuración de tu correo busca «Reglas», «Filtros» o «Reenvío».</p>
+                    ),
                   )}
-                  <ol className="cx-steps" start={4}>
-                    <li>
-                      Ahora crea un filtro para reenviar solo los avisos de las OTAs: en la búsqueda de Gmail pega esto y pulsa «Crear filtro».
-                      <div className="cx-copy">
-                        <input readOnly value={filter} aria-label="Filtro de Gmail" />
-                        {copyButton("filter", filter)}
-                      </div>
-                    </li>
-                    <li>Marca «Reenviarlo a» y elige tu dirección de CALA. Pulsa «Crear filtro».</li>
-                  </ol>
-                  <p className="muted">No elijas «Reenviar una copia de todo el correo»: el filtro evita que CALA reciba tu correo personal.</p>
-                </>
+                  {task(
+                    2,
+                    "Elige qué avisos se envían",
+                    <>
+                      <p className="muted">Crea una regla para los correos cuyo remitente contenga estos textos (si tu correo pide uno por regla, crea una por cada texto):</p>
+                      <div className="row wrap">{domains.map((d) => copyButton(d, d, d))}</div>
+                    </>,
+                  )}
+                  {task(
+                    3,
+                    "Envíalos a CALA",
+                    <>
+                      <p className="muted">Como acción elige redirigir o reenviar a tu dirección de CALA y guarda. Si ves «Redirigir», es la mejor opción.</p>
+                      {addressBox}
+                      {forwardingInfo && (
+                        <div className="notice success">
+                          <p>Tu correo pidió confirmar la dirección:</p>
+                          {forwardingInfo.code && (
+                            <p className="cx-code">
+                              <strong>{forwardingInfo.code}</strong> {copyButton("code", forwardingInfo.code, "Copiar código")}
+                            </p>
+                          )}
+                          {forwardingInfo.link && (
+                            <a className="button primary" href={forwardingInfo.link} target="_blank" rel="noreferrer">
+                              <Icon name="external-link" size={16} /> Confirmar la dirección
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </>,
+                    rulesDone,
+                  )}
+                </ol>
               )}
-              {emailOk && app === "outlook" && (
-                <>
-                  <ol className="cx-steps">
-                    <li>
-                      Abre <a href="https://outlook.live.com/mail/0/options/mail/rules" target="_blank" rel="noreferrer">Outlook → Configuración → Correo → Reglas</a> y pulsa «Agregar nueva regla».
-                    </li>
-                    <li>Nombre: «CALA». Condición: «De» → escribe {domains.join(", ")}.</li>
-                    <li>Acción: «Reenviar a» → pega tu dirección de CALA. Guarda.</li>
-                  </ol>
-                  {addressBox}
-                  <p className="muted">Si Outlook avisa que el reenvío externo está bloqueado, actívalo en Configuración → Correo → Reenvío.</p>
-                </>
+              {app !== "yahoo" && (
+                <label className={`ota-check${rulesDone ? " is-checked" : ""}`}>
+                  <input type="checkbox" checked={rulesDone} onChange={(e) => setRulesDone(e.target.checked)} />
+                  <span className="ota-check-box">
+                    <Icon name="check" size={14} />
+                  </span>
+                  <span>Listo, ya hice los tres pasos</span>
+                </label>
               )}
-              {emailOk && app === "other" && (
-                <>
-                  <ol className="cx-steps">
-                    <li>En la configuración de tu correo busca «Reglas», «Filtros» o «Reenvío».</li>
-                    <li>Crea una regla: si el remitente contiene {listOf(domains, "disjunction")}, reenviar a tu dirección de CALA.</li>
-                    <li>Si tu correo pide confirmar la dirección, el aviso llegará a CALA y lo verás en el siguiente paso.</li>
-                  </ol>
-                  {addressBox}
-                </>
-              )}
+              {help}
             </>
           )}
           {step === 2 && (
             <>
-              <h3>Comprueba la conexión</h3>
-              <p className="muted">
-                CALA se envía un correo de prueba a tu dirección y confirma que llega a la bandeja. No hace falta esperar a que un huésped escriba: con el reenvío activo, los avisos de {listOf(otas.map((o) => otaGuides[o].label))} llegarán solos.
-              </p>
+              <h3>Comprobemos que todo llega</h3>
+              <p className="muted">{`CALA se manda un correo de prueba. No hace falta esperar a que escriba un huésped: los avisos de ${otaNames} llegarán solos.`}</p>
               <ul className="ota-verify" aria-live="polite">
-                {check(Boolean(mail?.webhook), mail?.webhook ? `Resend conectado (@${mail.domain})` : "Resend sin conectar")}
                 {check(
-                  Boolean(selfTestOk),
+                  verified,
                   selfTestOk
-                    ? `Correo de prueba recibido ${timeAgo(selfTestOk.receivedAt)}: Resend → webhook → CALA funcionan`
-                    : selfTest
-                      ? "Correo de prueba enviado, esperando que llegue a CALA…"
-                      : busy
-                        ? "Enviando el correo de prueba…"
-                        : "Falta enviar el correo de prueba",
-                  !selfTestOk && (busy || Boolean(selfTest)),
+                    ? `Tu dirección de CALA recibe correos (comprobado ${timeAgo(selfTestOk.receivedAt)})`
+                    : verified
+                      ? "Tu dirección de CALA recibe correos"
+                      : selfTest
+                        ? "Correo de prueba enviado, esperando que llegue a CALA…"
+                        : busy
+                          ? "Enviando el correo de prueba…"
+                          : "Falta enviar el correo de prueba",
+                  !verified && (busy || Boolean(selfTest)),
                 )}
                 {app === "gmail" &&
                   check(
                     Boolean(anyForwarding),
                     anyForwarding
-                      ? `Gmail ya puede reenviar a CALA (confirmación recibida ${timeAgo(anyForwarding.receivedAt)})`
-                      : "No vemos la confirmación de Gmail: revisa que el reenvío esté verificado en Gmail",
+                      ? `Gmail pidió permiso para enviar a CALA (${timeAgo(anyForwarding.receivedAt)})`
+                      : "Gmail aún no pide permiso: vuelve al paso anterior y agrega tu dirección de CALA",
                   )}
-                {testOk &&
-                  check(true, `Reconocido como mensaje de ${otaGuides[testOk.provider ?? "other"].label}: «${testOk.summary ?? testOk.subject ?? ""}»`)}
+                {firstMessage &&
+                  check(true, `Ya llegó un mensaje de ${otaGuides[firstMessage.provider ?? "other"].label}: «${firstMessage.summary ?? firstMessage.subject ?? ""}»`)}
               </ul>
-              {selfTest && !selfTestOk && selfTestSlow && (
+              {selfTest && !verified && selfTestSlow && (
                 <div className="notice warning">
-                  <p>El correo de prueba tarda más de lo normal. Revisa en Resend → Webhooks que el webhook de CALA esté activo y vuelve a enviar la prueba.</p>
+                  <p>El correo de prueba tarda más de lo normal. Puedes enviarlo otra vez o continuar: lo que llegue aparecerá en Mensajes.</p>
                 </div>
               )}
-              {!busy && (selfTestSlow || !selfTest || error) && !selfTestOk && (
+              {!busy && (selfTestSlow || !selfTest || error) && !verified && (
                 <button type="button" className="button secondary" onClick={() => void sendSelfTest()}>
                   <Icon name="sync" size={16} /> {selfTest ? "Volver a enviar la prueba" : "Enviar correo de prueba"}
                 </button>
@@ -411,10 +538,11 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
                   {error}
                 </p>
               )}
-              <p className="muted">
-                Opcional: si reenvías a tu dirección un aviso de mensaje que ya tengas (por ejemplo «Nuevo mensaje de…»), CALA lo mostrará aquí como mensaje reconocido.
-              </p>
-              {addressBox}
+              <details className="cx-more">
+                <summary>¿Quieres ver un mensaje real ahora?</summary>
+                <p className="muted">Busca en tu correo un aviso que ya tengas, por ejemplo «Nuevo mensaje de…», y reenvíalo a tu dirección de CALA. Aparecerá aquí en unos segundos.</p>
+                {addressBox}
+              </details>
               {testEmails.filter((e) => !isSelfTestEmail(e)).length > 0 && (
                 <ul className="cx-mail-log">
                   {testEmails
@@ -430,17 +558,19 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
                     ))}
                 </ul>
               )}
+              {help}
             </>
           )}
           {step === SENDER_STEP && (
             <>
-              <h3>Responde a tus huéspedes desde CALA</h3>
+              <h3>Responde sin salir de CALA (opcional)</h3>
+              <p className="muted">Puedes saltar este paso: sin él, CALA copia tu respuesta y abre la conversación en la plataforma para que la pegues.</p>
               <p className="muted">
-                {`Las OTAs aceptan respuestas por correo solo si salen del correo con el que entras a ${listOf(otas.map((o) => otaGuides[o].label))}. CALA enviará tus respuestas desde ese correo y llegarán al chat de la reserva. Queda una copia en tus Enviados.`}
+                {`Para enviar desde CALA, la respuesta tiene que salir del correo con el que entras a ${otaNames}. CALA envía la respuesta al correo de la plataforma para que la incorpore al chat de la reserva.`}
               </p>
               {sender && (
                 <ul className="ota-verify" aria-live="polite">
-                  {check(true, `CALA responde desde ${sender.email} (${sender.host}) · comprobado ${timeAgo(sender.verifiedAt)}`)}
+                  {check(true, `CALA responde desde ${sender.email} · comprobado ${timeAgo(sender.verifiedAt)}`)}
                   {senderProved && check(true, `Te enviamos un correo de prueba a ${sender.email}. Búscalo en tu bandeja: confirma que CALA puede enviar.`)}
                   {sender.otaAddress &&
                     (sender.otaAddress === sender.email.toLowerCase()
@@ -472,6 +602,12 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
                       onChange={(e) => setSenderEmail(e.target.value)}
                     />
                   </label>
+                  {noSending ? (
+                    <div className="notice">
+                      <p>Outlook y Hotmail no permiten que otras aplicaciones envíen por ti. No pasa nada: recibes todo aquí y respondes con «Copiar y abrir».</p>
+                    </div>
+                  ) : (
+                  <>
                   {fromOk && preset?.provider === "google" && (
                     <ol className="cx-steps">
                       {preset.label.startsWith("TELUS") && <li>{`Si Google te pide iniciar sesión, entra con ${fromEmail} y tu contraseña de TELUS.`}</li>}
@@ -494,7 +630,7 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
                   )}
                   {fromOk && !preset && (
                     <p className="muted">
-                      No conocemos el servidor de este correo. Abre «Ajustes avanzados» y escribe el servidor SMTP que indica tu proveedor. Usa una contraseña de aplicación si tu proveedor la ofrece.
+                      No reconocemos este correo. Si tu empresa te dio los datos del servidor de salida, escríbelos en «Ajustes avanzados»; si no, continúa sin este paso.
                     </p>
                   )}
                   <label className="field">
@@ -528,7 +664,7 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
                     <summary>Ajustes avanzados</summary>
                     <div className="row">
                       <label className="field">
-                        <span>Servidor SMTP</span>
+                        <span>Servidor de salida (SMTP)</span>
                         <input spellCheck={false} value={smtpHost} placeholder="smtp.ejemplo.com" onChange={(e) => setSmtpHost(e.target.value)} />
                       </label>
                       <label className="field">
@@ -563,8 +699,10 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
                     )}
                   </div>
                   <p className="muted">
-                    CALA guarda la contraseña cifrada y solo la usa para enviar tus respuestas. Puedes revocarla cuando quieras en tu cuenta de Google.
+                    CALA guarda la contraseña cifrada y solo la usa para enviar tus respuestas. Puedes quitarla cuando quieras desde la cuenta de tu correo.
                   </p>
+                  </>
+                  )}
                 </>
               )}
               {error && (
@@ -572,17 +710,17 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
                   {error}
                 </p>
               )}
-              {sender && (
-                <div className="notice">
-                  <p>
-                    Opcional: para que CALA se entere si una OTA rechaza una respuesta, añade «mailer-daemon» a tu filtro de reenvío.
-                  </p>
+              {sender && preset?.provider === "google" && (
+                <details className="cx-more">
+                  <summary>Opcional: enterarte si una plataforma rechaza tu respuesta</summary>
+                  <p className="muted">Cambia la búsqueda de tu filtro de Gmail por esta, que también incluye los avisos de rechazo:</p>
                   <div className="cx-copy">
-                    <input readOnly value={`from:(${[...domains, "mailer-daemon"].join(" OR ")})`} aria-label="Filtro con avisos de rebote" />
-                    {copyButton("bounce-filter", `from:(${[...domains, "mailer-daemon"].join(" OR ")})`)}
+                    <input readOnly value={gmailFilter([...domains, "mailer-daemon"])} aria-label="Filtro con avisos de rebote" onFocus={(e) => e.currentTarget.select()} />
+                    {copyButton("bounce-filter", gmailFilter([...domains, "mailer-daemon"]))}
                   </div>
-                </div>
+                </details>
               )}
+              {help}
             </>
           )}
           {step === 4 && (
@@ -592,7 +730,7 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
               </span>
               <h3>{testOk ? "Los mensajes de tus OTAs ya llegan a CALA" : "Tu bandeja de mensajes está lista"}</h3>
               <ol className="ota-next">
-                {!testOk && <li>La conexión está comprobada. El primer aviso real aparecerá en Mensajes en cuanto un huésped escriba.</li>}
+                {!testOk && <li>El primer mensaje aparecerá en Mensajes en cuanto un huésped te escriba.</li>}
                 <li>Cada mensaje aparece en Mensajes, unido a su reserva cuando CALA la reconoce.</li>
                 {sender ? (
                   <>
@@ -623,8 +761,8 @@ export function MessageAssistant({ onClose, initialStep = 0 }: { onClose: () => 
               <span />
             )}
             <button type="button" className="button primary" disabled={!canNext || busy} onClick={() => go(step + 1)}>
-              {step === 2 ? (verified ? "Verificado, continuar" : "Comprobando…") : step === SENDER_STEP && !sender ? "Ahora no, continuar" : "Continuar"}
-              <Icon name="chevron-right" size={16} />
+              {step === 2 ? (verified ? "Verificado, continuar" : canSkipTest ? "Continuar sin esperar" : "Comprobando…") : step === SENDER_STEP && !sender ? "Ahora no, continuar" : "Continuar"}
+              <Icon name={busy && step === 0 ? "spinner" : "chevron-right"} size={16} />
             </button>
           </footer>
         )}

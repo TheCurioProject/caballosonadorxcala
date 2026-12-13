@@ -4,6 +4,7 @@ type PreferenceKey =
   | "cala-theme"
   | "cala-density"
   | "cala-font-size"
+  | "cala-tour"
   | "cala-locale";
 
 /** Interface language lives in a cookie (not the database): the server reads
@@ -44,6 +45,11 @@ export const browserPreferences = {
       // it until the next change moves it to the cookie.
     }
     try {
+      // Each tab keeps its own property; a new one opens the last used.
+      if (key === "cala-scope") {
+        const own = window.sessionStorage.getItem(key);
+        if (own !== null) return own;
+      }
       return window.localStorage.getItem(key);
     } catch {
       return null;
@@ -59,6 +65,7 @@ export const browserPreferences = {
       return;
     }
     try {
+      if (key === "cala-scope") window.sessionStorage.setItem(key, value);
       window.localStorage.setItem(key, value);
     } catch {
       // The current view still works when preferences cannot be persisted.
@@ -67,6 +74,7 @@ export const browserPreferences = {
   removeItem(key: PreferenceKey): void {
     if (COOKIE_KEYS.has(key)) writeCookie(key, null);
     try {
+      if (key === "cala-scope") window.sessionStorage.removeItem(key);
       window.localStorage.removeItem(key);
     } catch {
       // Unavailable storage does not prevent falling back to the default scope.

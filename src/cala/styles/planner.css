@@ -503,6 +503,48 @@
 }
 
 /* Stays */
+.ota-calendar-label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cala-admin .mc-ota-label {
+  z-index: 1;
+  align-self: center;
+  margin-inline: 3px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(11px * var(--cala-fs-dense, 1));
+  font-weight: 600;
+  pointer-events: none;
+}
+.cala-admin .ota-guest {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin-bottom: 12px;
+}
+.cala-admin .ota-guest > p,
+.cala-admin .ota-guest > .field,
+.cala-admin .ota-guest > .form-actions {
+  margin: 0;
+  justify-self: stretch;
+}
+/* Imported OTA stays wear their channel's colour, as in the calendar assistant. */
+.ota-calendar-label.ota-channel {
+  border-radius: 5px;
+  background: hsl(var(--ota-hue, 260) 62% 44%);
+  color: #fff;
+  font-weight: 600;
+}
+.ota-calendar-label.ota-channel:not(.mc-ota-label) {
+  padding: 1px 4px;
+}
 .cala-admin .mc-stay {
   position: relative;
   z-index: 2;
@@ -2018,7 +2060,7 @@
 }
 .cala-admin .ota-steps {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   margin: 0;
   padding: 0;
@@ -2122,6 +2164,50 @@
 .cala-admin .ota-card.is-selected {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+.cala-admin .calendar-assistant {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+.cala-admin .calendar-assistant .ota-body {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.cala-admin .calendar-providers {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cala-admin .calendar-providers legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 650;
+}
+.cala-admin .calendar-providers .ota-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+}
+.cala-admin .calendar-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.cala-admin .calendar-target svg {
+  flex: none;
+  color: var(--accent);
+}
+.cala-admin .calendar-assistant .ota-foot {
+  flex-wrap: wrap;
+}
+.cala-admin .calendar-assistant .ota-foot > .row {
+  justify-content: flex-end;
+  margin-inline-start: auto;
 }
 .cala-admin .ota-mark {
   display: grid;
@@ -2898,6 +2984,65 @@
   color: var(--accent);
   font-weight: 700;
 }
+.cala-admin .cx-tasks {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cala-admin .cx-tasks > li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.cala-admin .cx-tasks > li.is-done {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.cala-admin .cx-task-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+  font-weight: 700;
+}
+.cala-admin .cx-tasks > li.is-done > .cx-task-mark {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.cala-admin .cx-tasks > li > div {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  justify-items: start;
+}
+.cala-admin .cx-tasks > li > div > strong {
+  line-height: 30px;
+}
+.cala-admin .cx-tasks .cx-copy {
+  width: 100%;
+  margin: 0;
+}
+.cala-admin .cx-tasks .button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}
+.cala-admin .cx-tasks details {
+  width: 100%;
+}
+.cala-admin .cx-help a {
+  color: var(--accent);
+  font-weight: 600;
+}
 .cala-admin .cx-copy {
   display: flex;
   gap: 8px;
@@ -2995,6 +3140,55 @@
 }
 .cala-admin .cx-section {
   margin: 24px 0 10px;
+}
+.cala-admin .calendar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 12px;
+  margin: 24px 0 12px;
+}
+.cala-admin .calendar-toolbar h3 {
+  margin: 0;
+}
+.cala-admin .calendar-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  max-width: 100%;
+}
+.cala-admin .calendar-toolbar-actions .field {
+  flex: 1 1 190px;
+  min-width: 0;
+  margin: 0;
+}
+.cala-admin .calendar-toolbar-actions select,
+.cala-admin .calendar-assistant select {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .cala-admin .calendar-providers .ota-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cala-admin .calendar-providers .ota-card {
+    padding: 10px;
+  }
+  .cala-admin .calendar-toolbar-actions,
+  .cala-admin .calendar-toolbar-actions > .button {
+    width: 100%;
+  }
+  .cala-admin .calendar-assistant .ota-foot > span:empty {
+    display: none;
+  }
+  .cala-admin .calendar-assistant .ota-foot > .row {
+    flex: 1 1 auto;
+  }
+  .cala-admin .calendar-assistant .ota-foot > .row > .button {
+    flex: 1 1 auto;
+  }
 }
 .cala-admin .cx-card {
   display: grid;

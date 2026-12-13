@@ -179,6 +179,10 @@ export interface InventoryBlock {
   arrival: string;
   departure: string;
   reason: string;
+  otaImport?: boolean;
+  otaGuestName?: string;
+  /** Who named the guest: the host, the OTA calendar, or an OTA e-mail. */
+  otaGuestSource?: "manual" | "calendar" | "mail";
   active: boolean;
 }
 export interface RatePlan {
@@ -404,6 +408,8 @@ export interface MessageTemplate {
   buttons?: { label: string; url: string }[];
   /** Files of the property's document library attached to the e-mail. */
   documentIds?: string[];
+  /** Set on an automatic translation: the original it is sent together with. */
+  translationOf?: string | null;
 }
 export interface MarketObservation {
   id: string;

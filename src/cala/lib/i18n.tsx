@@ -18,6 +18,8 @@ import { catalog5 } from "@/cala/lib/i18n-catalog-5";
 import { catalog6 } from "@/cala/lib/i18n-catalog-6";
 import { catalog7 } from "@/cala/lib/i18n-catalog-7";
 import { catalog8 } from "@/cala/lib/i18n-catalog-8";
+import { catalog11 } from "@/cala/lib/i18n-catalog-11";
+import { catalog12 } from "@/cala/lib/i18n-catalog-12";
 import { advisorEnglish } from "@/cala/domain/analytics/advisor";
 
 export type Locale = "es" | "en";
@@ -288,9 +290,14 @@ const english: Record<string, string> = {
   ...catalog6,
   ...catalog7,
   ...catalog8,
+  ...catalog11,
+  ...catalog12,
   ...advisorEnglish,
   ...base,
 };
+
+/** The whole English catalog (tests check new strings against it). */
+export const englishCatalog = english;
 
 function interpolate(message: string, values?: Values) {
   if (!values) return message;

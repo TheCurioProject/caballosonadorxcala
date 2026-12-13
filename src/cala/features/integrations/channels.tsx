@@ -8,6 +8,7 @@ import { IcalPanel } from "./ical";
 import { CalendarAssistant, OtaMark } from "./calendar-assistant";
 import { MessageAssistant } from "@/cala/features/messaging/message-assistant";
 import {
+  calendarUnits,
   connector,
   isSelfTestEmail,
   looksLikeBrowser,
@@ -23,16 +24,20 @@ export function Channels() {
 }
 
 function PropertyChannels() {
-  const { data, can } = useWorkspace();
+  const { data, can, refresh: refreshWorkspace } = useWorkspace();
   const { t } = useI18n();
   const propertyId = data.currentPropertyId;
   const { state, error, refresh } = useConnectorState(propertyId, 30000);
+  const [filterUnitId, setFilterUnitId] = useState("");
   const [calendar, setCalendar] = useState<{ unitId?: string; provider?: ConnectorProvider } | null>(null);
   const [messages, setMessages] = useState(false);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const units = data.units.filter((u) => u.propertyId === propertyId);
-  const unitName = (id: string) => units.find((u) => u.id === id)?.name ?? "Unidad";
+  const availableUnits = calendarUnits(data);
+  const selectedUnit = availableUnits.find((u) => u.id === filterUnitId);
+  const unitName = (id: string) =>
+    availableUnits.find((u) => u.id === id)?.label ?? units.find((u) => u.id === id)?.name ?? t("Unidad");
   const manage = can("channel.manage");
 
   async function act(key: string, work: () => Promise<string>) {
@@ -40,20 +45,30 @@ function PropertyChannels() {
     setNotice(null);
     try {
       setNotice({ kind: "success", text: await work() });
-      await refresh();
     } catch (e) {
       setNotice({ kind: "error", text: e instanceof Error ? e.message : "No se pudo completar." });
     } finally {
+      await Promise.allSettled([refresh(), refreshWorkspace()]);
       setBusy("");
     }
   }
 
-  const pairs = (state?.links ?? []).map((l) => ({
+  function removeCalendar(unitId: string, provider: ConnectorProvider) {
+    const label = otaGuides[provider].label;
+    if (!window.confirm(t("¿Eliminar la conexión de {label} para {unit}? Se liberarán sus bloqueos importados y el enlace de CALA dejará de funcionar.", { label, unit: unitName(unitId) }))) return;
+    void act(`${unitId}:${provider}:remove`, async () => {
+      await connector("calendar.remove", { propertyId, unitId, provider });
+      return t("Se eliminó la conexión de {label}.", { label });
+    });
+  }
+
+  const visible = (item: { unitId: string }) => !selectedUnit || item.unitId === selectedUnit.id;
+  const pairs = (state?.links ?? []).filter(visible).map((l) => ({
     link: l,
     feed: state?.feeds.find((f) => f.unitId === l.unitId && f.provider === l.provider),
   }));
-  const orphanFeeds = (state?.feeds ?? []).filter((f) => !state?.links.some((l) => l.unitId === f.unitId && l.provider === f.provider));
-  const mailReady = Boolean(state?.mail.apiKey && state.mail.receiving && state.mail.webhook);
+  const orphanFeeds = (state?.feeds ?? []).filter((f) => visible(f) && !state?.links.some((l) => l.unitId === f.unitId && l.provider === f.provider));
+  const mailReady = Boolean(state?.mail.ready);
   const lastMessage = state?.emails.find((e) => e.kind === "message");
   const selfTest = state?.emails.find(isSelfTestEmail);
 
@@ -89,7 +104,27 @@ function PropertyChannels() {
       )}
       {manage && state && (
         <>
-          <h3 className="cx-section">Calendarios (iCal)</h3>
+          <div className="calendar-toolbar">
+            <h3>{t("Calendarios (iCal)")}</h3>
+            {availableUnits.length > 0 && (
+              <div className="calendar-toolbar-actions">
+                <label className="field">
+                  <span>{t("Filtrar calendarios por unidad")}</span>
+                  <select value={selectedUnit?.id ?? ""} onChange={(e) => setFilterUnitId(e.target.value)}>
+                    <option value="">{t("Todas las unidades")}</option>
+                    {availableUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.label}</option>)}
+                  </select>
+                </label>
+                {selectedUnit && (
+                  <button type="button" className="button secondary" onClick={() => setCalendar({ unitId: selectedUnit.id })}>
+                    <Icon name="plus" size={16} />
+                    {t("Añadir iCal a esta unidad")}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {pairs.length > 0 && <p className="muted">{t("Puedes sincronizar manualmente cada calendario una vez por minuto.")}</p>}
           <div className="card-grid">
             {pairs.map(({ link, feed }) => {
               const otaRead = feed?.lastFetchedAt && !looksLikeBrowser(feed.agent) ? feed.lastFetchedAt : null;
@@ -145,7 +180,7 @@ function PropertyChannels() {
                       }
                     >
                       <Icon name={busy === link.id ? "spinner" : "sync"} size={16} />
-                      Sincronizar ahora
+                      {t("Sincronizar ahora")}
                     </button>
                     <button type="button" className="button secondary" onClick={() => setCalendar({ unitId: link.unitId, provider: link.provider })}>
                       {otaRead ? "Revisar" : "Completar"}
@@ -164,6 +199,9 @@ function PropertyChannels() {
                     >
                       Desconectar
                     </button>
+                    <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => removeCalendar(link.unitId, link.provider)}>
+                      {t("Eliminar conexión")}
+                    </button>
                   </div>
                 </div>
               );
@@ -179,17 +217,22 @@ function PropertyChannels() {
                 </div>
                 <h3>{unitName(f.unitId)}</h3>
                 <p className="muted">Hay un enlace de CALA para {otaGuides[f.provider].label}, pero falta importar su calendario.</p>
-                <button type="button" className="button secondary" onClick={() => setCalendar({ unitId: f.unitId, provider: f.provider })}>
-                  Completar
-                </button>
+                <div className="row wrap">
+                  <button type="button" className="button secondary" onClick={() => setCalendar({ unitId: f.unitId, provider: f.provider })}>
+                    Completar
+                  </button>
+                  <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => removeCalendar(f.unitId, f.provider)}>
+                    {t("Eliminar conexión")}
+                  </button>
+                </div>
               </div>
             ))}
           </div>
           {!pairs.length && !orphanFeeds.length && (
             <Empty
               asset="channel-disconnected"
-              title="Sin calendarios conectados"
-              description="Conecta el calendario de cada habitación o casa con Airbnb, Booking.com o Vrbo para que una reserva en un lado bloquee el otro."
+              title={t(selectedUnit ? "Esta unidad aún no tiene calendarios conectados" : "Sin calendarios conectados")}
+              description={t("Conecta el calendario de cada habitación o casa con Airbnb, Booking.com o Vrbo para que una reserva en un lado bloquee el otro.")}
             />
           )}
 
@@ -201,13 +244,17 @@ function PropertyChannels() {
                 <strong>Mensajes de OTAs por correo</strong>
               </span>
               <span className={`cx-pill ${state.inbox && mailReady && (lastMessage || selfTest) ? "ok" : "warn"}`}>
-                {!mailReady ? "Resend sin conectar" : !state.inbox ? "Sin conectar" : lastMessage ? "Recibiendo" : selfTest ? "Lista" : "Esperando el primer correo"}
+                {!mailReady ? "En preparación" : !state.inbox ? "Sin conectar" : lastMessage ? "Recibiendo" : selfTest ? "Lista" : "Esperando el primer correo"}
               </span>
             </div>
             <ul className="ota-verify">
-              <li className={mailReady ? "is-ok" : "is-bad"}>
-                <span>{mailReady ? <Icon name="check" size={13} /> : <Icon name="warning" size={13} />}</span>
-                {mailReady ? `Resend conectado (@${state.mail.domain})` : "Conecta Resend desde el asistente (un solo paso)"}
+              <li className={mailReady && state.inbox ? "is-ok" : "is-bad"}>
+                <span>{mailReady && state.inbox ? <Icon name="check" size={13} /> : <Icon name="warning" size={13} />}</span>
+                {!mailReady
+                  ? "Estamos terminando de preparar la recepción de mensajes de CALA"
+                  : state.inbox
+                    ? "Tu dirección de CALA está lista"
+                    : "Aún no conectas tu correo: el asistente te guía paso a paso"}
               </li>
               <li className={lastMessage || selfTest ? "is-ok" : "is-bad"}>
                 <span>{lastMessage || selfTest ? <Icon name="check" size={13} /> : <Icon name="warning" size={13} />}</span>
@@ -224,7 +271,7 @@ function PropertyChannels() {
                   : "Respuestas con «Copiar y abrir» (conecta tu correo para enviar desde CALA)"}
               </li>
             </ul>
-            {state.inbox?.address && <small className="muted">Dirección de reenvío: {state.inbox.address}</small>}
+            {state.inbox?.address && <small className="muted">{`Tu dirección de CALA: ${state.inbox.address}`}</small>}
             <div className="row wrap">
               <button type="button" className="button secondary" onClick={() => setMessages(true)}>
                 {state.inbox ? "Abrir asistente" : "Conectar mensajes"}

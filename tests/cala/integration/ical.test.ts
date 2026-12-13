@@ -190,3 +190,14 @@ test("iCal runner rolls back the entire file on a conflict and leaves unrelated 
     store.close();
   }
 });
+
+test("export folds UTF-8 lines at 75 octets and preserves the event ID", () => {
+  const stamp = "20261210T120000Z";
+  const uid = `${"ñ".repeat(85)}@cala.local`;
+  const exported = exportCalendar([{
+    uid, arrival: "2027-03-10", departure: "2027-03-13", sequence: 1, stamp, cancelled: false, own: true,
+  }], stamp);
+  for (const line of exported.split("\r\n"))
+    expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(75);
+  expect(parseCalendar(exported)).toMatchObject([{ uid, arrival: "2027-03-10", departure: "2027-03-13" }]);
+});

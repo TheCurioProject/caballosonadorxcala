@@ -15,7 +15,12 @@ import { Operations } from "@/cala/features/operations/screen";
 import { Finance } from "@/cala/features/finance/screen";
 import { Automations } from "@/cala/features/operations/automation";
 import { Settings, Team } from "@/cala/features/settings/screen";
+import { AiHealthScreen } from "@/cala/features/settings/ai-health";
+import { useWorkspace } from "@/cala/features/workspace/context";
+import { lazy, Suspense } from "react";
+const Pricing = lazy(() => import("@/cala/features/pricing/screen").then((m) => ({ default: m.Pricing })));
 export function WorkspaceScreen({ section }: { section: string }) {
+  const { can } = useWorkspace();
   switch (section) {
     case "huespedes":
       return <Guests />;
@@ -35,6 +40,8 @@ export function WorkspaceScreen({ section }: { section: string }) {
       return <Inventory />;
     case "tarifas":
       return <Rates />;
+    case "precios":
+      return <Suspense fallback={<div className="booking-admin-skel" />}><Pricing /></Suspense>;
     case "onboarding":
       return <Onboarding />;
     case "canales":
@@ -53,6 +60,8 @@ export function WorkspaceScreen({ section }: { section: string }) {
       return <Team />;
     case "ajustes":
       return <Settings />;
+    case "sistema":
+      return can("team.manage") ? <AiHealthScreen /> : <Settings />;
     default:
       return <Dashboard />;
   }

@@ -304,6 +304,33 @@ export const guide: GuideTopic[] = [
     },
   },
   {
+    path: "precios",
+    group: "management",
+    icon: "trend-up",
+    es: {
+      title: "Precios inteligentes",
+      summary: "Sugerencias de precio con sus razones, pronóstico de ocupación y comparación con el año pasado.",
+      steps: [
+        "«Sugerencias» muestra qué noches conviene subir o bajar, con «Por qué» en cada una.",
+        "Elige las noches que quieras y pulsa «Aplicar precios»: nada cambia sin tu aprobación.",
+        "En «Límites de precio» fija mínimo, máximo, cambio máximo, redondeo y estilo por tipo de habitación.",
+        "«Pronóstico» proyecta las próximas 13 semanas y «Año contra año» compara cada mes y tu ritmo de reservas.",
+      ],
+      tip: "Solo cambia el precio de cada noche: estancia mínima, cierres y demás restricciones se quedan como están. Los precios aplicados se ven al momento en el sitio web.",
+    },
+    en: {
+      title: "Smart pricing",
+      summary: "Price suggestions with their reasons, an occupancy forecast and a comparison with last year.",
+      steps: [
+        "«Suggestions» shows which nights to raise or lower, with «Why» on each one.",
+        "Choose the nights you want and press «Apply prices»: nothing changes without your approval.",
+        "Under «Price limits» set the minimum, maximum, largest change, rounding and style per room type.",
+        "«Forecast» projects the next 13 weeks and «Year over year» compares each month and your booking pace.",
+      ],
+      tip: "Only each night's price changes: minimum stay, closures and other restrictions stay as they are. Applied prices show on the website right away.",
+    },
+  },
+  {
     path: "canales",
     group: "management",
     icon: "channels",
@@ -312,7 +339,7 @@ export const guide: GuideTopic[] = [
       summary: "Conexiones con OTAs y calendarios iCal por unidad.",
       steps: [
         "Comparte disponibilidad con un enlace iCal privado o un calendario público para incrustar.",
-        "«Importar iCal» trae bloqueos de otros calendarios (Airbnb, Booking…).",
+        "En «Conectar calendario», elige la unidad y pega su enlace iCal para importar las fechas ocupadas.",
         "Rotar o revocar un enlace lo invalida al instante.",
       ],
     },
@@ -321,7 +348,7 @@ export const guide: GuideTopic[] = [
       summary: "OTA connections and per-unit iCal calendars.",
       steps: [
         "Share availability with a private iCal link or an embeddable public calendar.",
-        "«Import iCal» brings blocks from other calendars (Airbnb, Booking…).",
+        "Under “Connect calendar”, choose the unit and paste its iCal link to import busy dates.",
         "Rotating or revoking a link invalidates it immediately.",
       ],
     },

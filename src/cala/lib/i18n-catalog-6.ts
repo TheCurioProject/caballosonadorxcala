@@ -7,8 +7,8 @@ export const catalog6: Record<string, string> = {
   Plantillas: "Templates",
   Programados: "Scheduled",
   Documentos: "Documents",
-  "Falta RESEND_API_KEY en el servidor: los mensajes programados no saldrán hasta configurarla.":
-    "RESEND_API_KEY is missing on the server: scheduled messages won't go out until it is set.",
+  "El envío de correos no está disponible por ahora: los mensajes programados saldrán cuando vuelva.":
+    "Sending e-mail isn't available right now: scheduled messages will go out when it's back.",
   "Las plantillas con «Envío automático» se mandan solas al correo registrado del huésped, a la hora de la propiedad. Las respuestas del huésped llegan a {replyTo}.":
     "Templates with “Automatic send” go out on their own to the guest's registered e-mail, in the property's time zone. Guest replies arrive at {replyTo}.",
   "ningún correo (conecta tu correo en Mensajes → Conectar para recibirlas)":
@@ -128,4 +128,22 @@ export const catalog6: Record<string, string> = {
   "Guardar plantilla": "Save template",
   "Guardando…": "Saving…",
   "Cargando…": "Loading…",
+  // Automatic translations (es ↔ en)
+  "español": "Spanish",
+  "inglés": "English",
+  "Enviar también en {language} (traducción automática)": "Also send in {language} (automatic translation)",
+  "Al guardar, CALA traduce el mensaje y el huésped recibe los dos correos: primero este y un minuto después la traducción. Puedes revisar y corregir la traducción en su propia tarjeta.":
+    "When you save, CALA translates the message and the guest receives both e-mails: this one first and the translation a minute later. You can review and correct the translation on its own card.",
+  "Traducción automática de «{name}». Sale junto con la original y con su mismo horario. Si guardas la original, CALA vuelve a traducirla y reemplaza estos cambios.":
+    "Automatic translation of “{name}”. It goes out with the original, on the same schedule. If you save the original, CALA translates it again and replaces these changes.",
+  "Traducción automática de «{name}»": "Automatic translation of “{name}”",
+  "Plantilla guardada y traducida al {language}": "Template saved and translated into {language}",
+  "La plantilla se guardó, pero no se pudo crear la traducción: {reason}": "The template was saved, but the translation could not be created: {reason}",
+  "Traduciendo…": "Translating…",
+  "Traducción creada": "Translation created",
+  "No se pudo traducir.": "Could not translate.",
+  "Añadir versión en inglés": "Add English version",
+  "Añadir versión en español": "Add Spanish version",
+  "Se envía en es + en": "Sent in es + en",
+  "También se eliminará su traducción automática.": "Its automatic translation will be deleted too.",
 };

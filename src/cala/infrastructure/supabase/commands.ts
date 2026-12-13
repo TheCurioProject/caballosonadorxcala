@@ -86,6 +86,8 @@ const commandErrors: Record<string, string> = {
     "Revisa los botones: cada uno necesita un texto y un enlace que empiece por https://, mailto: o tel:",
   INVALID_DOCUMENT: "Uno de los documentos adjuntos ya no existe. Recarga la vista.",
   TOO_MANY_DOCUMENTS: "Puedes adjuntar hasta 5 documentos por mensaje.",
+  SAME_LANGUAGE: "La traducción debe estar en otro idioma que la plantilla original.",
+  TRANSLATION_EXISTS: "Esta plantilla ya tiene una traducción. Recarga la vista.",
   AUTO_NEEDS_TRIGGER:
     "Para enviarlo automáticamente elige cuándo: fecha de reserva, llegada o salida.",
   PAYMENT_PROVIDER_LOCKED:

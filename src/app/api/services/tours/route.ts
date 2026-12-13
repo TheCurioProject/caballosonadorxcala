@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { listTours } from '@/lib/tours.server';
+import { getTourPricing, listTours } from '@/lib/tours.server';
+import { activePricing } from '@/lib/tourPricing';
 
 /** Active tours for the booking modal, in the order chosen in CALA → ATV Tours. */
 export async function GET() {
   try {
-    const tours = await listTours({ activeOnly: true });
+    const [tours, pricing] = await Promise.all([listTours({ activeOnly: true }), getTourPricing()]);
+    // Group price shared by every tour (null: each tour is priced per person).
+    const groupPricing = activePricing(pricing);
     if (tours) {
       return NextResponse.json(tours.map(t => ({
         id: t.id,
@@ -15,6 +18,7 @@ export async function GET() {
         pricePerPax: t.pricePerPax,
         isActive: t.isActive,
         image: t.images[0] ?? null,
+        groupPricing,
       })));
     }
     const destinations = await prisma.tourDestination.findMany({

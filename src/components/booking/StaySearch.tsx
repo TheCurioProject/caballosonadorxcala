@@ -1,13 +1,14 @@
 "use client";
 import React, { useMemo, useState } from "react";
-import { DayPicker } from "react-day-picker";
-import { addDays, format } from "date-fns";
+import { DayPicker, type DateRange } from "react-day-picker";
+import { addDays, differenceInCalendarDays, format } from "date-fns";
 import type { Locale } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, BedDouble, CalendarDays, Check, ChevronDown, CornerDownRight, Home, Minus, Moon, Plus, Search, Sparkles, Users } from "lucide-react";
 import { lodgingDisplayName, lodgingPrice, lodgingText } from "@/lib/lodgings";
 import { customSelection, selectableForGroup, type PlannedRoom, type StayOption } from "@/lib/stayPlanner";
 import type { StaySuggestion } from "@/lib/staySuggestions";
+import { dayRole, groupStayRules, isDayDisabled, pickStayDate, type StayRules } from "@/lib/stayRange";
 import { dayStatus, localDate, type AvailabilityOverviewData, type BookingLodging, type Device } from "./AvailabilityOverview";
 
 export type StaySearchResult = {
@@ -45,40 +46,97 @@ function Stepper({ label, hint, value, min, max, onChange, icon }: { label: stri
   );
 }
 
-/** Step 1 of the multi-room flow: arrival, nights and group size. */
+/** Check-in and check-out side by side; the one picked next is outlined. */
+export function StayDatesSummary({ range, isEn, locale }: { range: DateRange | undefined; isEn: boolean; locale: Locale }) {
+  const next = range?.from ? (range.to ? null : "to") : "from";
+  const cell = (key: "from" | "to", label: string, date: Date | undefined) => (
+    <span className={`min-w-0 rounded-xl border px-3 py-2 transition-colors ${next === key ? "border-[#9B7E67] bg-[#F4F0EA]" : "border-[#E8E1D8] bg-[#FBFAF8]"}`}>
+      <span className="block text-[10px] uppercase tracking-widest font-bold text-gray-400">{label}</span>
+      <span className={`block text-sm font-semibold leading-snug ${date ? "text-[#23211F] first-letter:uppercase" : "text-[#9B7E67]"}`}>
+        {date ? format(date, "EEE d MMM", { locale }) : isEn ? "Choose date" : "Elige fecha"}
+      </span>
+    </span>
+  );
+  return (
+    <span className="grid grid-cols-2 gap-2 flex-1 min-w-0">
+      {cell("from", isEn ? "Check-in" : "Llegada", range?.from)}
+      {cell("to", isEn ? "Check-out" : "Salida", range?.to)}
+    </span>
+  );
+}
+
+/** What the guest has to do next on the calendar. */
+export function StayDatesHint({ range, minStay, isEn, onClear }: { range: DateRange | undefined; minStay: number; isEn: boolean; onClear: () => void }) {
+  const nights = range?.from && range.to ? differenceInCalendarDays(range.to, range.from) : 0;
+  const text = nights
+    ? `${nights} ${isEn ? (nights === 1 ? "night" : "nights") : nights === 1 ? "noche" : "noches"}`
+    : range?.from
+      ? (isEn ? "Choose your check-out" : "Elige tu salida") + (minStay > 1 ? (isEn ? ` · min. ${minStay} nights` : ` · mín. ${minStay} noches`) : "")
+      : isEn ? "Choose your check-in" : "Elige tu fecha de llegada";
+  return (
+    // Always two lines high, so the calendar never moves between one pick and the next.
+    <div className="flex flex-col items-center gap-1 text-xs">
+      <p aria-live="polite" className="flex items-center gap-1.5 font-semibold text-[#9B7E67] text-center">{nights > 0 && <Moon size={13} aria-hidden="true" />}{text}</p>
+      <button type="button" onClick={onClear} className={`underline text-gray-500 hover:text-[#23211F] transition-colors ${range?.from ? "" : "invisible"}`}>{isEn ? "Clear dates" : "Borrar fechas"}</button>
+    </div>
+  );
+}
+
+/** Preview of the stay while the pointer looks for the check-out. */
+export function useStayPreview(range: DateRange | undefined, rules: StayRules) {
+  const from = range?.to ? undefined : range?.from;
+  // Remembers which check-in it belongs to, so it never outlives that choice.
+  const [hover, setHover] = useState<{ from: number; day: Date }>();
+  const day = from && hover?.from === from.getTime() ? hover.day : undefined;
+  const preview = from && day && dayRole(range, day, rules) === "departure" ? { from: addDays(from, 1), to: day } : undefined;
+  return {
+    preview,
+    onDayMouseEnter: from ? (entered: Date) => setHover({ from: from.getTime(), day: entered }) : undefined,
+    onDayMouseLeave: from ? () => setHover(undefined) : undefined,
+  };
+}
+
+/** Step 1 of the multi-room flow: check-in, check-out and group size. */
 export function StaySearchForm({
-  catalog, overview, isEn, locale, device, arrival, nights, adults, minors: children, onArrival, onNights, onAdults, onChildren, onSearch,
+  catalog, overview, isEn, locale, device, range, adults, minors: children, onRange, onAdults, onChildren, onSearch,
 }: {
   catalog: BookingLodging[]; overview: AvailabilityOverviewData | null; isEn: boolean; locale: Locale; device: Device;
-  arrival?: Date; nights: number; adults: number; minors: number;
-  onArrival: (d: Date | undefined) => void; onNights: (n: number) => void; onAdults: (n: number) => void; onChildren: (n: number) => void; onSearch: () => void;
+  range: DateRange | undefined; adults: number; minors: number;
+  onRange: (range: DateRange | undefined) => void; onAdults: (n: number) => void; onChildren: (n: number) => void; onSearch: () => void;
 }) {
-  const [calendarOpen, setCalendarOpen] = useState(device !== "mobile" || !arrival);
+  const [calendarOpen, setCalendarOpen] = useState(device !== "mobile" || !range?.to);
   const totalCapacity = useMemo(() => {
     const rooms = catalog.filter((l) => l.kind === "room").reduce((s, l) => s + l.capacity, 0);
     const house = catalog.find((l) => l.kind === "whole_home")?.capacity ?? 0;
     return Math.max(rooms, house, 1);
   }, [catalog]);
   const minStay = catalog.length ? Math.min(...catalog.map((l) => l.minStay)) : 1;
-  const maxStay = catalog.length ? Math.max(...catalog.map((l) => l.maxStay)) : 30;
-  const lead = catalog.length ? Math.min(...catalog.map((l) => l.leadTimeDays)) : 0;
-  const today = overview ? localDate(overview.today) : new Date(new Date().setHours(0, 0, 0, 0));
-  const firstArrival = addDays(today, lead);
-  // An arrival is pointless when no lodging is free that night.
-  const noneFree = (d: Date) => !!overview && catalog.length > 0 && catalog.every((l) => dayStatus(overview, l.id, iso(d)) !== "free");
-  const departure = arrival ? addDays(arrival, nights) : undefined;
+  const todayKey = overview?.today ?? iso(new Date());
+  const today = localDate(todayKey);
+  // Until the overview loads only the lodgings' own rules apply; CALA quotes the stay anyway.
+  const rules = useMemo(
+    () => groupStayRules(catalog, localDate(todayKey), (id, night) => !overview || dayStatus(overview, id, iso(night)) === "free"),
+    [catalog, overview, todayKey],
+  );
+  const { preview, ...hover } = useStayPreview(range, rules);
   const guests = adults + children;
-  const ready = Boolean(arrival) && nights >= 1 && adults >= 1;
+  const ready = Boolean(range?.from && range.to) && adults >= 1;
 
   const calendar = (
     <DayPicker
-      mode="single"
-      selected={arrival}
-      onSelect={(d) => { onArrival(d); if (d && device === "mobile") setCalendarOpen(false); }}
-      disabled={[{ before: firstArrival }, noneFree]}
-      modifiers={departure && arrival ? { stay: { from: addDays(arrival, 1), to: departure } } : undefined}
+      mode="range"
+      selected={range}
+      onSelect={(_, day) => {
+        const next = pickStayDate(range, day, rules);
+        onRange(next);
+        if (next?.to && next !== range && device === "mobile") setCalendarOpen(false);
+      }}
+      disabled={(day) => isDayDisabled(range, day, rules)}
+      modifiers={preview ? { stay: preview } : undefined}
       modifiersClassNames={{ stay: "rdp-day_stay" }}
+      {...hover}
       locale={locale}
+      defaultMonth={range?.from}
       startMonth={today}
       endMonth={new Date(today.getFullYear() + 2, 11)}
       className="premium-calendar !m-0"
@@ -96,31 +154,26 @@ export function StaySearchForm({
       </header>
 
       <div className={`grid gap-4 md:gap-5 ${device === "desktop" ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start" : "grid-cols-1"}`}>
-        {/* Arrival */}
+        {/* Check-in and check-out */}
         <div className="bg-white rounded-2xl md:rounded-3xl border border-[#E8E1D8] shadow-sm p-4 md:p-5">
           <button type="button" onClick={() => setCalendarOpen((o) => !o)} aria-expanded={calendarOpen} className="w-full flex items-center justify-between gap-3 text-left">
-            <span className="flex items-center gap-3">
-              <span className="w-9 h-9 rounded-full bg-[#F4F0EA] text-[#9B7E67] flex items-center justify-center"><CalendarDays size={18} /></span>
-              <span>
-                <span className="block text-[10px] uppercase tracking-widest font-bold text-gray-400">{isEn ? "Arrival" : "Llegada"}</span>
-                <span className="block font-semibold text-[#23211F] capitalize">{arrival ? format(arrival, "EEEE d MMM yyyy", { locale }) : isEn ? "Choose a date" : "Elige una fecha"}</span>
-              </span>
-            </span>
-            {device === "mobile" && <ChevronDown size={18} className={`transition-transform ${calendarOpen ? "rotate-180" : ""}`} />}
+            <span className={`w-9 h-9 rounded-full bg-[#F4F0EA] text-[#9B7E67] items-center justify-center shrink-0 ${device === "tablet" ? "flex" : "hidden"}`}><CalendarDays size={18} /></span>
+            <StayDatesSummary range={range} isEn={isEn} locale={locale} />
+            {device === "mobile" && <ChevronDown size={18} className={`shrink-0 transition-transform ${calendarOpen ? "rotate-180" : ""}`} />}
           </button>
+          <div className="mt-3"><StayDatesHint range={range} minStay={minStay} isEn={isEn} onClear={() => { onRange(undefined); setCalendarOpen(true); }} /></div>
           <AnimatePresence initial={false}>
             {calendarOpen && (
               <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
                 <div className="pt-4 flex justify-center">{calendar}</div>
-                <p className="text-[11px] text-gray-500 text-center mt-2">{isEn ? "Greyed-out days have no free room." : "Los días en gris no tienen ninguna habitación libre."}</p>
+                <p className="text-[11px] text-gray-500 text-center mt-2">{isEn ? "Greyed-out days can't be booked for this stay." : "Los días en gris no se pueden elegir para esta estancia."}</p>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
-        {/* Nights + guests */}
+        {/* Guests */}
         <div className="bg-white rounded-2xl md:rounded-3xl border border-[#E8E1D8] shadow-sm px-4 md:px-5 py-1">
-          <Stepper label={isEn ? "Nights" : "Noches"} hint={departure ? `${isEn ? "Check-out" : "Salida"}: ${format(departure, "EEE d MMM", { locale })}` : isEn ? `Minimum ${minStay}` : `Mínimo ${minStay}`} value={nights} min={Math.max(1, minStay)} max={maxStay} onChange={onNights} icon={<Moon size={17} />} />
           <Stepper label={isEn ? "Adults" : "Adultos"} hint={isEn ? "13 years and older" : "13 años o más"} value={adults} min={1} max={totalCapacity} onChange={(v) => { onAdults(v); if (v + children > totalCapacity) onChildren(Math.max(0, totalCapacity - v)); }} icon={<Users size={17} />} />
           <Stepper label={isEn ? "Children" : "Menores"} hint={isEn ? "Up to 12 years" : "Hasta 12 años"} value={children} min={0} max={Math.max(0, totalCapacity - adults)} onChange={onChildren} icon={<Users size={15} />} />
           <p className="text-xs text-gray-500 py-3">
@@ -139,7 +192,7 @@ export function StaySearchForm({
       >
         <Search size={18} /> {isEn ? "Find rooms" : "Buscar habitaciones"}
       </motion.button>
-      {!arrival && <p className="text-amber-600 text-[11px] font-bold text-center md:text-right -mt-3">{isEn ? "Choose your arrival date" : "Elige tu fecha de llegada"}</p>}
+      {!ready && <p className="text-amber-600 text-[11px] font-bold text-center md:text-right -mt-3">{range?.from ? (isEn ? "Choose your check-out date" : "Elige tu fecha de salida") : isEn ? "Choose your check-in and check-out on the calendar" : "Elige tu llegada y tu salida en el calendario"}</p>}
     </section>
   );
 }

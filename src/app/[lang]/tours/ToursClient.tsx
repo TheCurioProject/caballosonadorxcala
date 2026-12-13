@@ -4,6 +4,7 @@ import React, { use, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence, useScroll, useTransform } from 'framer-motion';
 import Image from 'next/image';
+import { activePricing, pricingLines, type TourPricing } from '@/lib/tourPricing';
 import { ArrowLeft, X, Clock, Users, CheckCircle2, DollarSign, Compass, ShieldCheck, Backpack, Maximize2, ChevronLeft, ChevronRight } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useDictionary } from '@/i18n/DictionaryContext';
@@ -110,12 +111,16 @@ type ManagedTour = {
   pricePerPax: number;
 };
 
-export default function ToursClient({ lang, siteImages, dbTours }: { lang: 'es' | 'en', siteImages: any, dbTours?: ManagedTour[] | null }) {
+export default function ToursClient({ lang, siteImages, dbTours, pricing }: { lang: 'es' | 'en', siteImages: any, dbTours?: ManagedTour[] | null, pricing?: TourPricing | null }) {
   const dict = useDictionary();
   const pathname = usePathname();
   const router = useRouter();
   const langPrefix = `/${lang || 'es'}`;
-  const formatPrice = (amountInMxn: number) => `$${Math.round(amountInMxn)} MXN`;
+  const formatPrice = (amountInMxn: number) => `$${Math.round(amountInMxn).toLocaleString('en-US')} MXN`;
+  // One group price for every tour (CALA → ATV Tours): shown once in the
+  // "Pricing" box instead of a price per person on each tour.
+  const groupPricing = activePricing(pricing);
+  const pricingText = pricingLines(groupPricing, lang === 'en' ? 'en' : 'es', formatPrice);
 
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [selectedTour, setSelectedTour] = useState<any | null>(null);
@@ -477,6 +482,28 @@ export default function ToursClient({ lang, siteImages, dbTours }: { lang: 'es' 
 
         {/* Tour Information Grid */}
         <section className="max-w-7xl mx-auto px-6 pb-24 md:pb-32">
+          {pricingText.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 30 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.8 }}
+              className="mb-8 bg-[#131110] p-8 md:p-10 rounded-[2rem] border border-[#9B7E67]/30 flex flex-col md:flex-row md:items-center gap-6 md:gap-10"
+            >
+              <div className="flex items-center gap-5 shrink-0">
+                <div className="w-14 h-14 bg-[#9B7E67]/10 rounded-full flex items-center justify-center">
+                  <DollarSign className="text-[#9B7E67]" size={24} />
+                </div>
+                <h4 className="font-serif text-2xl md:text-3xl text-[#F9F7F4]">{lang === 'en' ? 'Pricing:' : 'Precios:'}</h4>
+              </div>
+              <ul className="space-y-2 md:space-y-1">
+                {pricingText.map((line, i) => (
+                  <li key={i} className={`font-light leading-relaxed ${i === 0 ? 'text-[#F9F7F4] text-lg md:text-2xl' : 'text-[#F9F7F4]/70 text-base md:text-lg'}`}>{line}</li>
+                ))}
+                <li className="font-light text-[#F9F7F4]/50 text-sm md:text-base">{lang === 'en' ? 'Same price for every tour.' : 'Mismo precio para todos los tours.'}</li>
+              </ul>
+            </motion.div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
             
             {/* Custom Tours */}
@@ -618,7 +645,7 @@ export default function ToursClient({ lang, siteImages, dbTours }: { lang: 'es' 
                           <span>{tour.duration}</span>
                         </div>
                       )}
-                      {tour.price > 0 && (
+                      {!groupPricing && tour.price > 0 && (
                         <div className="flex items-center gap-3 bg-white/5 px-4 py-2 rounded-full border border-white/5">
                           <DollarSign size={16} />
                           <span>{formatPrice(tour.price)} {lang === 'en' ? 'per person' : 'por persona'}</span>
@@ -781,7 +808,13 @@ export default function ToursClient({ lang, siteImages, dbTours }: { lang: 'es' 
                       <span className="font-medium text-[#F9F7F4] text-base md:text-lg">{selectedTour.duration}</span>
                     </div>
                   )}
-                  {selectedTour.price > 0 && (
+                  {groupPricing ? (
+                    <div className="bg-[#0A0908] border border-white/5 rounded-2xl p-5 flex-1 min-w-[160px]">
+                      <DollarSign size={20} className="text-[#9B7E67] mb-3" />
+                      <span className="block text-[9px] uppercase tracking-widest text-[#F9F7F4]/40 font-bold mb-1">{t.modal.price}</span>
+                      <span className="font-medium text-[#F9F7F4] text-sm md:text-base leading-tight">{pricingText.slice(0, 2).join(' ')}</span>
+                    </div>
+                  ) : selectedTour.price > 0 && (
                     <div className="bg-[#0A0908] border border-white/5 rounded-2xl p-5 flex-1 min-w-[120px]">
                       <DollarSign size={20} className="text-[#9B7E67] mb-3" />
                       <span className="block text-[9px] uppercase tracking-widest text-[#F9F7F4]/40 font-bold mb-1">{t.modal.price}</span>

@@ -40,14 +40,14 @@ const day = (offset: number) => {
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(
-    `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid(),auth.jwt() to authenticated,service_role;grant usage on schema public to service_role;`,
+    `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}',email_confirmed_at timestamptz,last_sign_in_at timestamptz,created_at timestamptz default now());create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid(),auth.jwt() to authenticated,service_role;grant usage on schema public to service_role;`,
   );
   for (const name of readdirSync("supabase/migrations")
     .filter((x) => x.endsWith(".sql"))
     .sort())
     await db.exec(readFileSync("supabase/migrations/" + name, "utf8"));
   await db.exec(
-    `insert into auth.users values('${ids.user}'),('${ids.house}');insert into public.organizations(id,name) values('${ids.org}','Tenant A');insert into public.organization_members(organization_id,user_id,role_id,all_properties) values('${ids.org}','${ids.user}',(select id from public.roles where key='owner'),true),('${ids.org}','${ids.house}',(select id from public.roles where key='housekeeping'),true);insert into public.properties(id,organization_id,name,concept) values('${ids.prop}','${ids.org}','Hotel A','hotel');insert into public.property_settings(organization_id,property_id) values('${ids.org}','${ids.prop}');insert into public.inventory_types(id,organization_id,property_id,name,sell_mode,max_occupancy,base_rate_minor) values('${ids.type}','${ids.org}','${ids.prop}','Suite','unit',2,100000);insert into public.units(id,organization_id,property_id,inventory_type_id,name) values('${ids.unit}','${ids.org}','${ids.prop}','${ids.type}','101');`,
+    `insert into auth.users(id) values('${ids.user}'),('${ids.house}');insert into public.organizations(id,name) values('${ids.org}','Tenant A');insert into public.organization_members(organization_id,user_id,role_id,all_properties) values('${ids.org}','${ids.user}',(select id from public.roles where key='owner'),true),('${ids.org}','${ids.house}',(select id from public.roles where key='housekeeping'),true);insert into public.properties(id,organization_id,name,concept) values('${ids.prop}','${ids.org}','Hotel A','hotel');insert into public.property_settings(organization_id,property_id) values('${ids.org}','${ids.prop}');insert into public.inventory_types(id,organization_id,property_id,name,sell_mode,max_occupancy,base_rate_minor) values('${ids.type}','${ids.org}','${ids.prop}','Suite','unit',2,100000);insert into public.units(id,organization_id,property_id,inventory_type_id,name) values('${ids.unit}','${ids.org}','${ids.prop}','${ids.type}','101');`,
   );
 }, 90000);
 afterAll(async () => {
@@ -125,6 +125,58 @@ test("calendar link imports OTA events as blocks, updates, releases and keeps bl
   expect(await active()).toEqual([]);
 });
 
+test("OTA names are private, refresh the workspace stamp and are removed with the connection", async () => {
+  const pair = { unitId: ids.unit, provider: "other" };
+  const remove = () => db.query("select public.pms_calendar_remove($1,$2,$3,'other')", [ids.org, ids.prop, ids.unit]);
+  // This CALA reloads its snapshot when pms_workspace_stamp changes; names come from pms_ota_block_labels.
+  const labels = async () =>
+    (await db.query<{ r: Array<{ blockId: string; guestName: string | null; guestSource: string | null }> }>(
+      "select public.pms_ota_block_labels($1) r", [ids.org],
+    )).rows[0].r;
+  const stamp = async () =>
+    (await db.query<{ s: string }>("select public.pms_workspace_stamp($1) s", [ids.org])).rows[0].s;
+  const activeBlocks = async () =>
+    (await db.query<{ id: string; start_date: string }>(
+      "select id, start_date::text from public.inventory_blocks where organization_id=$1 and status='active'", [ids.org],
+    )).rows;
+
+  await as(ids.user);
+  const { id } = await connector({ type: "calendar.link", ...pair, url: "https://example.com/calendar.ics" });
+  const { token } = await connector({ type: "calendar.export", ...pair });
+  const otherFeed = (await connector({ type: "calendar.export", unitId: ids.unit, provider: "expedia" })).token;
+  const event = { uid: "named-guest", arrival: day(12), departure: day(14), guestName: "Ana Pérez" };
+  const apply = (guestName: string) => db.query(
+    "select public.pms_service_calendar_apply($1,$2::jsonb,null)", [id, JSON.stringify([{ ...event, guestName }])],
+  );
+  await as(null);
+  await apply(event.guestName);
+  await as(ids.user);
+  const before = await stamp();
+  const [block] = (await activeBlocks()).filter((b) => b.start_date === event.arrival);
+  expect(await labels()).toContainEqual({ blockId: block.id, guestName: event.guestName, guestSource: "calendar" });
+  await as(ids.house);
+  expect(await labels()).toContainEqual({ blockId: block.id, guestName: null, guestSource: null });
+  await expect(remove()).rejects.toThrow(/FORBIDDEN/);
+  await as(null);
+  await apply("Ana García");
+  await as(ids.user);
+  expect(await stamp()).not.toBe(before);
+  expect(await labels()).toContainEqual(expect.objectContaining({ blockId: block.id, guestName: "Ana García" }));
+  await remove();
+  await remove();
+  const state = await connector({ type: "state" });
+  expect(state.links).not.toContainEqual(expect.objectContaining({ provider: "other" }));
+  expect(state.feeds).not.toContainEqual(expect.objectContaining({ provider: "other" }));
+  expect(await activeBlocks()).not.toContainEqual(expect.objectContaining({ start_date: event.arrival }));
+  await db.exec("set role anon");
+  await expect(db.query("select public.pms_public_calendar($1)", [token])).rejects.toThrow(/NOT_FOUND/);
+  await expect(db.query("select public.pms_public_calendar($1)", [otherFeed])).resolves.toBeDefined();
+  await as(ids.user);
+  await connector({ type: "calendar.export", ...pair }); // incomplete, export-only setup
+  await remove();
+  expect((await connector({ type: "state" })).feeds).not.toContainEqual(expect.objectContaining({ provider: "other" }));
+});
+
 test("per-OTA export feeds reuse the token, skip their own import and record fetches", async () => {
   await as(ids.user);
   const a = await connector({ type: "calendar.export", unitId: ids.unit, provider: "booking" });
@@ -168,6 +220,47 @@ test("per-OTA export feeds reuse the token, skip their own import and record fet
   expect(await exported(a.token)).toBe(1);
 });
 
+test("two calendars from the same provider stay isolated by unit", async () => {
+  const secondUnit = "50000000-0000-0000-0000-000000000002";
+  await db.exec("reset role");
+  await db.query(
+    "insert into public.units(id,organization_id,property_id,inventory_type_id,name) values($1,$2,$3,$4,'102')",
+    [secondUnit, ids.org, ids.prop, ids.type],
+  );
+
+  await as(ids.user);
+  const connect = (unitId: string, listing: string) =>
+    connector({ type: "calendar.link", unitId, provider: "other", url: `https://example.com/${listing}.ics` });
+  const first = await connect(ids.unit, "101");
+  const second = await connect(secondUnit, "102");
+  expect(first.id).not.toBe(second.id);
+  const firstFeed = await connector({ type: "calendar.export", unitId: ids.unit, provider: "other" });
+  const secondFeed = await connector({ type: "calendar.export", unitId: secondUnit, provider: "other" });
+  expect(firstFeed.token).not.toBe(secondFeed.token);
+
+  await as(null);
+  for (const [linkId, offset] of [[first.id, 40], [second.id, 45]] as const) {
+    const result = await db.query<{ r: { created: number } }>(
+      "select public.pms_service_calendar_apply($1,$2::jsonb,null) r",
+      [linkId, JSON.stringify([{ uid: "shared-event-id", arrival: day(offset), departure: day(offset + 2), cancelled: false }])],
+    );
+    expect(result.rows[0].r.created).toBe(1);
+  }
+  await as(ids.user);
+  const state = await connector({ type: "state" });
+  expect(state.links).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: first.id, unitId: ids.unit, blockCount: 1 }),
+    expect.objectContaining({ id: second.id, unitId: secondUnit, blockCount: 1 }),
+  ]));
+  await connector({ type: "calendar.unlink", id: first.id });
+  await db.exec("reset role");
+  const remaining = await db.query(
+    "select unit_id, start_date::text from public.inventory_blocks where status='active' and start_date >= $1",
+    [day(40)],
+  );
+  expect(remaining.rows).toEqual([{ unit_id: secondUnit, start_date: day(45) }]);
+});
+
 test("e-mail relay threads inbound messages, queues replies and records bounces", async () => {
   await as(ids.user);
   const { localPart } = await connector({ type: "inbox.enable" });
@@ -205,7 +298,7 @@ test("e-mail relay threads inbound messages, queues replies and records bounces"
   expect(claimed[0]).toMatchObject({ replyTo: "abc123@reply.airbnb.com", localPart });
   await db.query("select public.pms_service_outbox_done($1,true,null,'resend-1')", [claimed[0].id]);
   await db.query<{ r: Record<string, string> }>("select public.pms_service_inbound($1::jsonb) r", [
-    JSON.stringify({ localPart, kind: "bounce", resendId: "e3", replyTo: "abc123@reply.airbnb.com", summary: "Rechazado" }),
+    JSON.stringify({ localPart, kind: "bounce", resendId: "e3", replyTo: "abc123@reply.airbnb.com", bounceId: claimed[0].id, summary: "Rechazado" }),
   ]);
   await as(ids.user);
   const after = await connector({ type: "inbox.list" });
@@ -324,7 +417,7 @@ test("mail sender: saved by managers only, never readable, claims only that prop
   expect((await db.query<{ r: unknown }>(`select public.pms_service_mail_sender('${ids.prop}') r`)).rows[0].r).toBeNull();
 });
 
-test("replies thread to the OTA notice, bounce by the relay used, never resend an interrupted send", async () => {
+test("replies thread to the OTA notice, match a bounce to its delivery and never resend an interrupted send", async () => {
   await as(ids.user);
   await db.query("select public.pms_mail_sender($1::jsonb)", [
     JSON.stringify({ organizationId: ids.org, propertyId: ids.prop, type: "save", email: "kelli9@telus.net", host: "smtp.gmail.com", port: 465, username: "kelli9@telus.net", secret: "v1:a:b:c" }),
@@ -348,7 +441,11 @@ test("replies thread to the OTA notice, bounce by the relay used, never resend a
 
   // A newer notice changes the thread's relay; a bounce for the relay the reply used still fails it.
   await inbound({ resendId: "t3", replyTo: "3-c@reply.airbnb.com", messageId: "<n3@airbnb.com>" });
-  await db.query("select public.pms_service_inbound($1::jsonb)", [JSON.stringify({ localPart, kind: "bounce", resendId: "t4", replyTo: "2-b@reply.airbnb.com", summary: "Rechazado" })]);
+  await db.query("select public.pms_service_inbound($1::jsonb)", [JSON.stringify({ localPart, kind: "bounce", resendId: "uncorrelated", replyTo: "2-b@reply.airbnb.com", summary: "Rechazado" })]);
+  await db.exec("reset role");
+  expect((await db.query<{ status: string }>("select status from public.ota_messages where id=$1", [reply.id])).rows[0].status).toBe("sent");
+  await as(null);
+  await db.query("select public.pms_service_inbound($1::jsonb)", [JSON.stringify({ localPart, kind: "bounce", resendId: "t4", replyTo: "2-b@reply.airbnb.com", bounceMessageId: "<r1@gmail.com>", summary: "Rechazado" })]);
   await db.exec("reset role");
   expect((await db.query<{ status: string }>("select status from public.ota_messages where id=$1", [reply.id])).rows[0].status).toBe("failed");
 
@@ -377,4 +474,48 @@ test("replies thread to the OTA notice, bounce by the relay used, never resend a
   await db.query("select public.pms_service_outbox_done($1,true,null,null)", [old.id]);
   await db.exec("reset role");
   expect((await db.query<{ status: string }>("select status from public.ota_messages where id=$1", [old.id])).rows[0].status).toBe("sent");
+});
+
+test("Resend redeliveries are deduplicated independently in each destination inbox", async () => {
+  const secondProperty = "30000000-0000-0000-0000-000000000002";
+  await db.exec(`reset role; insert into public.properties(id,organization_id,name,concept)
+    values('${secondProperty}','${ids.org}','Hotel B','hotel');`);
+  await as(ids.user);
+  const first = await connector({ type: "inbox.enable" });
+  const second = await connector({ type: "inbox.enable", propertyId: secondProperty });
+  await as(null);
+  for (const { localPart } of [first, second]) {
+    const inbound = () => db.query<{ r: { status: string } }>("select public.pms_service_inbound($1::jsonb) r", [
+      JSON.stringify({ localPart, resendId: "shared-event", kind: "message", provider: "booking", replyTo: "guest@mchat.booking.com", body: "Consulta de prueba" }),
+    ]);
+    expect((await inbound()).rows[0].r.status).toBe("stored");
+    expect((await inbound()).rows[0].r.status).toBe("duplicate");
+  }
+});
+
+test("an export gives distinct stable UIDs to the different dates of a group booking", async () => {
+  const guest = "60000000-0000-0000-0000-000000000001";
+  const rate = "60000000-0000-0000-0000-000000000002";
+  const booking = "60000000-0000-0000-0000-000000000003";
+  const start = day(80);
+  const later = day(85);
+  await db.exec(`reset role;
+    insert into public.guests(id,organization_id,first_name,last_name) values('${guest}','${ids.org}','Nombre','Privado');
+    insert into public.rate_plans(id,organization_id,property_id,name) values('${rate}','${ids.org}','${ids.prop}','Estándar');
+    insert into public.reservations(id,organization_id,property_id,guest_id,confirmation_code,arrival_date,departure_date,adults,status,currency,total_minor)
+    values('${booking}','${ids.org}','${ids.prop}','${guest}','CODIGO-PRIVADO','${start}','${day(89)}',2,'confirmed','MXN',30000);
+    insert into public.reservation_units(organization_id,property_id,reservation_id,inventory_type_id,unit_id,rate_plan_id,arrival_date,departure_date,guests_count)
+    values('${ids.org}','${ids.prop}','${booking}','${ids.type}','${ids.unit}','${rate}','${start}','${day(82)}',1),
+          ('${ids.org}','${ids.prop}','${booking}','${ids.type}','${ids.unit}','${rate}','${later}','${day(89)}',1);`);
+  await as(ids.user);
+  const { token } = await connector({ type: "calendar.export", unitId: ids.unit, provider: "booking" });
+  await db.exec("reset role;set role anon");
+  const read = async () => (await db.query<{ r: { events: { uid: string; arrival: string }[] } }>(
+    "select public.pms_public_calendar($1) r", [token],
+  )).rows[0].r.events.filter((event) => [start, later].includes(event.arrival)).sort((a, b) => a.arrival.localeCompare(b.arrival));
+  const events = await read();
+  expect(events.map((event) => event.arrival)).toEqual([start, later]);
+  expect(new Set(events.map((event) => event.uid)).size).toBe(2);
+  expect(await read()).toEqual(events);
+  expect(JSON.stringify(events)).not.toContain("CODIGO-PRIVADO");
 });

@@ -319,7 +319,8 @@ export async function supabaseSnapshot(
   // Team (names/emails from auth.users) and unit attributes. Both are
   // optional extras: an older database without pms_team keeps working.
   // The reservation trash is optional too: before its migration nothing is trashed.
-  const [teamResult, attributesResult, trashResult] = await Promise.all([
+  // OTA labels (guest names on imported blocks) are optional as well.
+  const [teamResult, attributesResult, trashResult, otaLabelsResult] = await Promise.all([
     client.rpc("pms_team", { org }),
     client.from("unit_attributes").select("*"),
     (client as unknown as SupabaseClient)
@@ -328,7 +329,23 @@ export async function supabaseSnapshot(
         "reservation_id,organization_id,property_id,previous_status,deleted_at,purge_after,deleted_by",
       )
       .eq("organization_id", org),
+    (client as unknown as SupabaseClient).rpc("pms_ota_block_labels", { org }),
   ]);
+  const otaLabels = new Map<string, { guestName?: string; guestSource?: "manual" | "calendar" | "mail" }>();
+  const parsedLabels = z
+    .array(
+      z.object({
+        blockId: z.string(),
+        guestName: z.string().nullish(),
+        guestSource: z.enum(["manual", "calendar", "mail"]).nullish(),
+      }),
+    )
+    .safeParse(otaLabelsResult.error ? [] : (otaLabelsResult.data ?? []));
+  for (const label of parsedLabels.success ? parsedLabels.data : [])
+    otaLabels.set(label.blockId, {
+      guestName: label.guestName || undefined,
+      guestSource: label.guestSource || undefined,
+    });
   const trashRows = z
     .array(
       z.object({
@@ -464,6 +481,7 @@ export async function supabaseSnapshot(
           ? (x.buttons as { label: string; url: string }[])
           : [],
         documentIds: x.document_ids ?? [],
+        translationOf: x.translation_of ?? null,
       }),
     ),
     marketObservations: value(marketResult, "el mercado").map((x) => ({
@@ -617,6 +635,9 @@ export async function supabaseSnapshot(
       arrival: block.start_date,
       departure: block.end_date,
       reason: block.reason,
+      otaImport: otaLabels.has(block.id) || undefined,
+      otaGuestName: otaLabels.get(block.id)?.guestName,
+      otaGuestSource: otaLabels.get(block.id)?.guestSource,
       active: block.status === "active",
     })),
     ratePlans: ratePlans.map((plan) => ({

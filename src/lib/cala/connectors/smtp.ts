@@ -1,8 +1,10 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import nodemailer from "nodemailer";
+import { SmtpConnection, textMessage } from "./smtp-client";
 import { supabaseAdminClient } from "@/cala/infrastructure/supabase/admin";
 import { DomainError } from "@/cala/domain/shared/errors";
 import { untyped } from "./calendar-sync";
+import { isRelayAddress } from "./mail-parse";
+import type { CalendarProvider } from "./ical-feed";
 import { smtpPreset, type SmtpPreset } from "./smtp-presets";
 
 /**
@@ -19,7 +21,7 @@ export { smtpPreset };
 // the app password again.
 function key() {
   const base = process.env.CALA_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!base) throw new DomainError("SUPABASE_NOT_CONFIGURED", "Falta SUPABASE_SERVICE_ROLE_KEY en el servidor.", 503);
+  if (!base) throw new DomainError("SUPABASE_NOT_CONFIGURED", "No pudimos guardar tu correo de forma segura. Escríbenos desde Soporte.", 503);
   return createHash("sha256").update(`cala-smtp:${base}`).digest();
 }
 export function sealSecret(plain: string) {
@@ -39,19 +41,6 @@ export function openSecret(sealed: string) {
 // ---- SMTP ------------------------------------------------------------------
 export type SenderConfig = { email: string; host: string; port: number; username: string; password: string };
 
-function transport(c: SenderConfig) {
-  return nodemailer.createTransport({
-    host: c.host,
-    port: c.port,
-    secure: c.port === 465,
-    requireTLS: c.port !== 465,
-    auth: { user: c.username, pass: c.password },
-    connectionTimeout: 15000,
-    greetingTimeout: 10000,
-    socketTimeout: 20000,
-  });
-}
-
 /** Turns SMTP failures into something the host can act on. */
 export function smtpFailure(error: unknown, preset: SmtpPreset | null = null) {
   const e = error as { code?: string; responseCode?: number; response?: string; message?: string };
@@ -63,7 +52,9 @@ export function smtpFailure(error: unknown, preset: SmtpPreset | null = null) {
       ? "Google no aceptó el correo o la contraseña de aplicación. Revisa que la contraseña sea la de 16 letras que te dio Google (sin espacios) y que la verificación en dos pasos siga activa."
       : "El servidor no aceptó el usuario o la contraseña. Revisa que sea una contraseña de aplicación.";
   if (/5\.7\.0.*(disabled|not allowed)|smtp.*disabled|access denied/i.test(text))
-    return "Tu proveedor no permite enviar por SMTP con esta cuenta. Pide que lo activen o usa otro correo registrado en las OTAs.";
+    return "Tu proveedor de correo no permite que otras aplicaciones envíen con esta cuenta. Responde con «Copiar y abrir» o conecta otro correo registrado en tus OTAs.";
+  if (e?.code === "EDELIVERYUNKNOWN")
+    return "No se pudo confirmar si la respuesta salió. Revisa la conversación en la OTA antes de volver a enviarla.";
   if (["ETIMEDOUT", "ECONNECTION", "ESOCKET", "ECONNREFUSED", "ENOTFOUND", "EDNS"].includes(e?.code ?? ""))
     return "No se pudo conectar con el servidor de correo. Revisa el servidor y el puerto e inténtalo de nuevo.";
   if (/5\.1\.1|5\.1\.0|recipient|user unknown|no such user|mailbox unavailable/i.test(text))
@@ -76,19 +67,21 @@ export function smtpFailure(error: unknown, preset: SmtpPreset | null = null) {
  * to the same address (the host sees it in their inbox).
  */
 export async function proveSender(c: SenderConfig, propertyName: string) {
-  const t = transport(c);
+  const t = new SmtpConnection(c, true);
   try {
-    await t.verify();
-    await t.sendMail({
-      from: { name: `CALA · ${propertyName}`, address: c.email },
-      to: c.email,
-      subject: "CALA ya puede responder a tus huéspedes desde este correo",
-      text: `Este es un correo automático de CALA.\n\nA partir de ahora, cuando respondas a un huésped de Airbnb, Booking.com, Vrbo o Expedia desde la bandeja de Mensajes de CALA, la respuesta saldrá desde ${c.email}, como si la escribieras aquí. Las verás también en tu carpeta de Enviados.\n\nSi no fuiste tú, entra a tu cuenta de Google → Seguridad → Contraseñas de aplicaciones y borra la de CALA.`,
-    });
+    await t.open();
+    await t.send(
+      textMessage({
+        from: { name: `CALA · ${propertyName}`, address: c.email },
+        to: c.email,
+        subject: "CALA ya puede responder a tus huéspedes desde este correo",
+        text: `Este es un correo automático de CALA.\n\nA partir de ahora, cuando respondas a un huésped de Airbnb, Booking.com, Vrbo o Expedia desde la bandeja de Mensajes de CALA, la respuesta saldrá desde ${c.email}, como si la escribieras aquí.\n\nSi no fuiste tú, entra a tu cuenta de Google → Seguridad → Contraseñas de aplicaciones y borra la de CALA.`,
+      }),
+    );
   } catch (error) {
     throw new DomainError("SMTP_REJECTED", smtpFailure(error, smtpPreset(c.email)), 422);
   } finally {
-    t.close();
+    await t.close();
   }
 }
 
@@ -100,6 +93,7 @@ type Claimed = {
   subject: string | null;
   body: string;
   replyTo: string | null;
+  provider: CalendarProvider;
   propertyName: string;
   /** Message-ID of the latest OTA notice of the thread (and earlier ones). */
   inReplyTo?: string | null;
@@ -109,7 +103,9 @@ type Claimed = {
 /** "<id@host>" — Resend may give Message-IDs with or without brackets. */
 export function messageIdHeader(value: string | null | undefined) {
   const v = (value ?? "").trim().replace(/^<|>$/g, "");
-  return /^[^\s<>@]+@[^\s<>@]+$/.test(v) ? `<${v}>` : null;
+  const dotAtom = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
+  const [local, domain, extra] = v.split("@");
+  return v.length <= 500 && extra === undefined && dotAtom.test(local) && domain && dotAtom.test(domain) ? `<${v}>` : null;
 }
 type StoredSender = { email: string; host: string; port: number; username: string; secret: string; verifiedAt: string };
 
@@ -140,11 +136,20 @@ export async function deliverReplies(options: { only?: string; max?: number } = 
     throw new Error("outbox unavailable");
   }
   const claimed = (data ?? []) as Claimed[];
-  const senders = new Map<string, { config: SenderConfig; t: ReturnType<typeof transport> } | null>();
-  const done = (id: string, ok: boolean, failure: string | null, external: string | null) =>
-    db.rpc("pms_service_outbox_done", { message: id, ok, failure, external });
+  const senders = new Map<string, { config: SenderConfig; t: SmtpConnection } | null>();
+  const done = async (id: string, ok: boolean, failure: string | null, external: string | null) => {
+    try {
+      const { error } = await db.rpc("pms_service_outbox_done", { message: id, ok, failure, external });
+      if (!error) return true;
+    } catch {
+      // Leave the claim in place so the queue never repeats a possibly accepted send.
+    }
+    console.error("[CALA SMTP] delivery status unavailable", id);
+    return false;
+  };
   let sent = 0,
-    failed = 0;
+    failed = 0,
+    unconfirmed = 0;
   const failures: Record<string, string> = {};
   for (const m of claimed) {
     if (!senders.has(m.propertyId)) {
@@ -155,11 +160,11 @@ export async function deliverReplies(options: { only?: string; max?: number } = 
       } catch {
         config = null;
       }
-      senders.set(m.propertyId, config ? { config, t: transport(config) } : null);
+      senders.set(m.propertyId, config ? { config, t: new SmtpConnection(config, true) } : null);
     }
     const sender = senders.get(m.propertyId);
     const fail = async (reason: string) => {
-      await done(m.id, false, reason, null);
+      if (!(await done(m.id, false, reason, null))) unconfirmed++;
       failures[m.id] = reason;
       failed++;
     };
@@ -167,8 +172,8 @@ export async function deliverReplies(options: { only?: string; max?: number } = 
       await fail("CALA no pudo abrir tu correo de envío. Vuelve a conectarlo en el asistente de mensajes (paso «Responder»).");
       continue;
     }
-    if (!m.replyTo) {
-      await fail("Esta conversación aún no tiene dirección de respuesta de la OTA.");
+    if (!m.replyTo || !isRelayAddress(m.replyTo, m.provider)) {
+      await fail("Esta conversación aún no tiene una dirección de respuesta válida de su OTA.");
       continue;
     }
     try {
@@ -176,23 +181,24 @@ export async function deliverReplies(options: { only?: string; max?: number } = 
       // References, so the relay and the host's mailbox thread it correctly.
       const inReplyTo = messageIdHeader(m.inReplyTo);
       const references = (m.references ?? []).map(messageIdHeader).filter((x): x is string => Boolean(x));
-      const info = await sender.t.sendMail({
-        from: { name: m.propertyName.replace(/["<>]/g, ""), address: sender.config.email },
+      const message = textMessage({
+        from: { name: m.propertyName, address: sender.config.email },
         to: m.replyTo,
         subject: m.subject || `Re: ${m.propertyName}`,
         text: m.body,
-        ...(inReplyTo ? { inReplyTo, references: references.length ? references : [inReplyTo] } : {}),
+        inReplyTo,
+        references: inReplyTo ? (references.length ? references : [inReplyTo]) : [],
         headers: { "X-CALA-Message": m.id },
       });
-      if (info.rejected?.length) await fail(smtpFailure({ response: String(info.response ?? "recipient rejected") }));
-      else {
-        await done(m.id, true, null, String(info.messageId ?? "").slice(0, 300) || null);
-        sent++;
-      }
+      await sender.t.open();
+      await sender.t.send(message);
+      if (await done(m.id, true, null, message.id.slice(0, 300))) sent++;
+      else unconfirmed++;
     } catch (e) {
+      await sender.t.close(false);
       await fail(smtpFailure(e, smtpPreset(sender.config.email)));
     }
   }
-  for (const s of senders.values()) s?.t.close();
-  return { sent, failed, failures };
+  for (const s of senders.values()) await s?.t.close();
+  return { sent, failed, unconfirmed, failures };
 }

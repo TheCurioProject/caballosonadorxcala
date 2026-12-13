@@ -1,6 +1,6 @@
 import { getSiteImages } from '@/lib/siteImages.server';
 import { getDictionary } from '@/i18n/dictionaries';
-import { listTours } from '@/lib/tours.server';
+import { getTourPricing, listTours } from '@/lib/tours.server';
 import type { Metadata } from 'next';
 
 export const revalidate = 3600; // admin edits call revalidatePublicSite()
@@ -62,11 +62,12 @@ export default async function ToursPage({ params }: { params: Promise<{ lang: 'e
   const { lang } = await params;
   // Tours are managed in CALA → ATV Tours. Until that content exists in the
   // database (or if it cannot be read) the page keeps its built-in copy.
-  const [siteImages, dbTours] = await Promise.all([
+  const [siteImages, dbTours, pricing] = await Promise.all([
     getSiteImages(),
     listTours({ activeOnly: true }).catch(() => null),
+    getTourPricing().catch(() => null),
   ]);
 
-  return <ToursClient lang={lang} siteImages={siteImages} dbTours={dbTours} />;
+  return <ToursClient lang={lang} siteImages={siteImages} dbTours={dbTours} pricing={pricing} />;
 }
 

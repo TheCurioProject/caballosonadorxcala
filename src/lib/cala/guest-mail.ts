@@ -10,6 +10,7 @@ import {
 } from "@/cala/domain/messaging/guest-email";
 import { messageValues, type MessageValues } from "@/cala/domain/messaging/templates";
 import { untyped } from "./connectors/calendar-sync";
+import { serviceRpc } from "./service-rpc";
 
 /**
  * Scheduled guest e-mails (Plantillas de mensajes): rendering, documents kept
@@ -52,6 +53,8 @@ export type GuestMailPayload = {
   guest: { firstName: string; lastName: string };
   property: { name: string; timezone: string; checkIn: string; checkOut: string };
   unitName: string | null;
+  /** Only in scheduled deliveries: resolved by the database with the batch. */
+  replyTo?: string | null;
 };
 
 // ---- documents --------------------------------------------------------------
@@ -79,10 +82,38 @@ export function safeFileName(name: string) {
   return (clean || "documento").slice(-120);
 }
 
+const EXTENSION_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain",
+  ics: "text/calendar",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+};
+export function contentTypeOf(path: string) {
+  return EXTENSION_TYPES[path.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
+}
+
+/** A file is called what it is: "factura.exe" declared as PDF leaves as "factura.exe.pdf". */
+export function attachmentName(fileName: string, contentType: string) {
+  const name = safeFileName(fileName);
+  if (contentTypeOf(name) === contentType) return name;
+  const extension = Object.keys(EXTENSION_TYPES).find((x) => EXTENSION_TYPES[x] === contentType) ?? "txt";
+  return `${name}.${extension}`;
+}
+
 /** The browser uploads the file straight to Storage (Vercel caps request bodies at 4.5 MB). */
 export async function documentUploadUrl(organizationId: string, propertyId: string, fileName: string) {
-  await ensureBucket();
   const path = `${organizationId}/${propertyId}/${randomUUID()}/${safeFileName(fileName)}`;
+  await ensureBucket();
   const { data, error } = await supabaseAdminClient().storage.from(DOCUMENT_BUCKET).createSignedUploadUrl(path);
   if (error || !data) throw new DomainError("STORAGE_UNAVAILABLE", "No se pudo preparar la subida. Inténtalo de nuevo.", 503);
   return { path, signedUrl: data.signedUrl };
@@ -112,10 +143,13 @@ export async function documentLink(path: string, fileName: string) {
   return data.signedUrl;
 }
 
-async function documentBytes(path: string) {
-  const { data, error } = await supabaseAdminClient().storage.from(DOCUMENT_BUCKET).download(path);
+/** Link Resend downloads the attachment from: the file never passes through CALA. */
+async function attachmentLink(path: string, fileName: string) {
+  const { data, error } = await supabaseAdminClient()
+    .storage.from(DOCUMENT_BUCKET)
+    .createSignedUrl(path, 900, { download: fileName });
   if (error || !data) throw new Error(`No se pudo leer el documento ${path.split("/").pop()}.`);
-  return Buffer.from(await data.arrayBuffer());
+  return data.signedUrl;
 }
 
 // ---- sending ----------------------------------------------------------------
@@ -134,9 +168,9 @@ export function guestFrom(propertyName: string) {
 
 /** Where guest replies go: the host's connected mailbox, else a configured address. */
 export async function guestReplyTo(propertyId: string) {
-  const { data } = await admin().rpc("pms_service_guest_mail_reply_to", { prop: propertyId });
-  const fromDb = typeof data === "string" && data.includes("@") ? data : null;
-  return fromDb || process.env.CALA_GUEST_REPLY_TO?.trim() || process.env.BOOKING_ADMIN_EMAIL?.trim() || null;
+  const found = await serviceRpc<string | null>("pms_service_guest_mail_reply_to", { prop: propertyId });
+  if (found?.includes("@")) return found;
+  return process.env.CALA_GUEST_REPLY_TO?.trim() || process.env.BOOKING_ADMIN_EMAIL?.trim() || null;
 }
 
 export function payloadValues(p: GuestMailPayload): MessageValues {
@@ -157,8 +191,6 @@ export function payloadValues(p: GuestMailPayload): MessageValues {
   );
 }
 
-type Files = Map<string, Buffer>;
-
 /** Renders and sends one e-mail. Throws a readable message on failure. */
 export async function sendGuestEmail(
   input: {
@@ -173,10 +205,10 @@ export async function sendGuestEmail(
     values: MessageValues;
     idempotencyKey?: string;
     subjectPrefix?: string;
+    replyTo?: string | null;
   },
-  files: Files = new Map(),
 ) {
-  if (!mailConfigured()) throw new Error("Falta RESEND_API_KEY en el servidor: no se puede enviar correo.");
+  if (!mailConfigured()) throw new Error("El envío de correos no está disponible por ahora.");
   const email = buildGuestEmail({
     subject: input.subject,
     body: input.body,
@@ -188,10 +220,12 @@ export async function sendGuestEmail(
   });
   const attachments = [];
   for (const d of input.documents) {
-    if (!files.has(d.storagePath)) files.set(d.storagePath, await documentBytes(d.storagePath));
-    attachments.push({ filename: d.fileName, content: files.get(d.storagePath)!, contentType: d.contentType });
+    const contentType = d.contentType in DOCUMENT_TYPES ? d.contentType : "text/plain";
+    // The guest keeps seeing the name the host gave it, unless it hides another kind of file.
+    const filename = contentTypeOf(d.fileName) === contentType ? d.fileName.replace(/[\p{Cc}\p{Cf}/\\]/gu, " ") : attachmentName(d.fileName, contentType);
+    attachments.push({ filename, path: await attachmentLink(d.storagePath, d.fileName), contentType });
   }
-  const replyTo = await guestReplyTo(input.propertyId).catch(() => null);
+  const replyTo = input.replyTo ?? (await guestReplyTo(input.propertyId).catch(() => null));
   const subject = `${input.subjectPrefix ?? ""}${email.subject}`.slice(0, 300);
   const { data, error } = await new Resend(process.env.RESEND_API_KEY).emails.send(
     {
@@ -210,40 +244,47 @@ export async function sendGuestEmail(
 }
 
 async function finish(id: string, ok: boolean, failure: string | null, providerId: string | null, subject: string | null) {
-  await admin().rpc("pms_service_guest_mail_done", {
-    delivery: id,
-    ok,
-    error_text: failure,
-    provider_ref: providerId,
-    rendered_subject: subject,
-  });
+  try {
+    const { error } = await admin().rpc("pms_service_guest_mail_done", {
+      delivery: id,
+      ok,
+      error_text: failure,
+      provider_ref: providerId,
+      rendered_subject: subject,
+    });
+    if (!error) return true;
+  } catch {
+    // The claim remains in place when the database can't confirm the write.
+  }
+  console.error("[CALA guest mail] delivery status unavailable", id);
+  return false;
 }
 
 /** Sends one claimed delivery and records the outcome. */
-export async function deliverPayload(p: GuestMailPayload, files: Files = new Map()) {
+export async function deliverPayload(p: GuestMailPayload) {
+  let sent;
   try {
-    const sent = await sendGuestEmail(
-      {
-        to: p.recipient,
-        propertyId: p.propertyId,
-        propertyName: p.property.name,
-        locale: p.template.locale,
-        subject: p.template.subject,
-        body: p.template.body,
-        buttons: p.template.buttons ?? [],
-        documents: p.template.documents ?? [],
-        values: payloadValues(p),
-        idempotencyKey: `guest-mail-${p.id}`,
-      },
-      files,
-    );
-    await finish(p.id, true, null, sent.id, sent.subject);
-    return { ok: true as const, subject: sent.subject };
+    sent = await sendGuestEmail({
+      to: p.recipient,
+      propertyId: p.propertyId,
+      propertyName: p.property.name,
+      locale: p.template.locale,
+      subject: p.template.subject,
+      body: p.template.body,
+      buttons: p.template.buttons ?? [],
+      documents: p.template.documents ?? [],
+      values: payloadValues(p),
+      idempotencyKey: `guest-mail-${p.id}`,
+      replyTo: p.replyTo,
+    });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "No se pudo enviar.";
-    await finish(p.id, false, message, null, null).catch(() => {});
-    return { ok: false as const, failure: message };
+    const failure = e instanceof Error ? e.message : "No se pudo enviar.";
+    await finish(p.id, false, failure, null, null);
+    return { ok: false as const, failure };
   }
+  if (!(await finish(p.id, true, null, sent.id, sent.subject)))
+    return { ok: false as const, unconfirmed: true, failure: "El servicio aceptó el correo, pero CALA aún no pudo registrar el envío. Comprueba su estado antes de reenviarlo." };
+  return { ok: true as const, subject: sent.subject };
 }
 
 /** Cron: everything due now (in small batches so a run fits the time limit). */
@@ -255,13 +296,14 @@ export async function deliverGuestMail(options: { max?: number } = {}) {
     throw new Error("guest mail queue unavailable");
   }
   const claimed = (data ?? []) as GuestMailPayload[];
-  const files: Files = new Map();
   let sent = 0,
-    failed = 0;
+    failed = 0,
+    unconfirmed = 0;
   for (const p of claimed) {
-    const r = await deliverPayload(p, files);
+    const r = await deliverPayload(p);
     if (r.ok) sent++;
+    else if (r.unconfirmed) unconfirmed++;
     else failed++;
   }
-  return { sent, failed };
+  return { sent, failed, unconfirmed };
 }

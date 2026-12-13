@@ -19,6 +19,8 @@ import {
 } from "@/lib/cala/guest-mail";
 import { DOCUMENT_TYPES, MAX_DOCUMENT_BYTES } from "@/cala/domain/messaging/guest-email";
 import { messageValues } from "@/cala/domain/messaging/templates";
+import { SupabaseCommandGateway } from "@/cala/infrastructure/supabase/commands";
+import { translateTemplate, translationLocale } from "@/lib/cala/translate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -52,6 +54,7 @@ const input = z.discriminatedUnion("action", [
     reservationId: id,
     mode: z.enum(["auto", "manual"]),
   }),
+  z.object({ action: z.literal("template.translate"), propertyId: id, templateId: id, enabled: z.boolean() }),
   z.object({
     action: z.literal("test.send"),
     propertyId: id,
@@ -179,7 +182,7 @@ export async function POST(request: Request) {
           await rpc(cmd.action, { templateId: cmd.templateId, reservationId: cmd.reservationId }),
         );
       case "delivery.send": {
-        invariant(mailConfigured(), "MAIL_NOT_READY", "Falta RESEND_API_KEY en el servidor para enviar correos.", 503);
+        invariant(mailConfigured(), "MAIL_NOT_READY", "El envío de correos no está disponible por ahora. Escríbenos desde Soporte.", 503);
         const payload = (await rpc("delivery.send", {
           templateId: cmd.templateId,
           reservationId: cmd.reservationId,
@@ -187,6 +190,73 @@ export async function POST(request: Request) {
         })) as unknown as GuestMailPayload;
         const r = await deliverPayload(payload);
         return NextResponse.json(r.ok ? { status: "sent", recipient: payload.recipient } : { status: "failed", failure: r.failure });
+      }
+      case "template.translate": {
+        // Spanish <-> English: the other language is generated with Claude and
+        // saved as a linked template, so the guest receives both e-mails.
+        await rpc("gate");
+        type Row = {
+          id: string;
+          version: number;
+          name: string;
+          locale: string;
+          subject: string;
+          body: string;
+          trigger: string;
+          offset_days: number;
+          auto_send?: boolean;
+          send_time?: string;
+          buttons?: { label: string; url: string }[];
+          document_ids?: string[];
+          translation_of?: string | null;
+        };
+        const { data: rows } = await db
+          .from("message_templates")
+          .select("*")
+          .eq("property_id", cmd.propertyId)
+          .or(`id.eq.${cmd.templateId},translation_of.eq.${cmd.templateId}`);
+        const all = (rows ?? []) as Row[];
+        const source = all.find((x) => x.id === cmd.templateId);
+        invariant(Boolean(source), "NOT_FOUND", "La plantilla ya no existe. Recarga la vista.", 404);
+        invariant(!source!.translation_of, "IS_TRANSLATION", "Esta plantilla ya es una traducción.", 422);
+        const existing = all.find((x) => x.translation_of === cmd.templateId);
+        const target = translationLocale(source!.locale);
+        const gateway = new SupabaseCommandGateway(client);
+        const base = { organizationId, propertyId: cmd.propertyId };
+        if (!cmd.enabled || !target || (existing && existing.locale !== target)) {
+          if (existing)
+            await gateway.execute(
+              { ...base, type: "template.delete", id: existing.id, version: existing.version },
+              crypto.randomUUID(),
+            );
+          if (!cmd.enabled || !target) return NextResponse.json({ ok: true, translation: null });
+        }
+        const keep = existing && existing.locale === target ? existing : undefined;
+        const buttons = Array.isArray(source!.buttons) ? source!.buttons : [];
+        const text = await translateTemplate(
+          { name: source!.name, subject: source!.subject, body: source!.body, buttons: buttons.map((b) => b.label) },
+          source!.locale,
+          target,
+        );
+        const saved = await gateway.execute(
+          {
+            ...base,
+            type: "template.save",
+            ...(keep ? { id: keep.id, version: keep.version } : { translationOf: source!.id }),
+            name: text.name,
+            locale: target,
+            subject: text.subject,
+            body: text.body,
+            trigger: source!.trigger,
+            offsetDays: source!.offset_days,
+            autoSend: Boolean(source!.auto_send),
+            sendTime: String(source!.send_time ?? "10:00").slice(0, 5),
+            buttons: buttons.map((b, i) => ({ label: text.buttons[i] || b.label, url: b.url })),
+            documentIds: source!.document_ids ?? [],
+          },
+          crypto.randomUUID(),
+        );
+        return NextResponse.json({ ok: true, translation: { id: saved.id, locale: target } });
       }
       case "test.send": {
         await rpc("gate");

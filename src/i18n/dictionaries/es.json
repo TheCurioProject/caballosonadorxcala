@@ -165,6 +165,7 @@
   "services": {
     "subtitle": "Todo lo que disfrutarás",
     "title": "Durante Tu Estancia",
+    "moreDetails": "Ver más detalles",
     "explore": "Ver Detalles",
     "mobileInstruction": "Desliza para explorar",
     "desktopInstruction": "Usa las flechas para explorar",

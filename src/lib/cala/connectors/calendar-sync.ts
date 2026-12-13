@@ -2,10 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdminClient } from "@/cala/infrastructure/supabase/admin";
 import { DomainError } from "@/cala/domain/shared/errors";
 import { bookedEvents, fetchCalendar, parseOtaCalendar } from "./ical-feed";
+import { serviceRpc } from "@/lib/cala/service-rpc";
 
 export interface SyncResult {
   ok: boolean;
   error?: string;
+  retryAfter?: number;
   events?: number;
   active?: number;
   created?: number;
@@ -17,62 +19,92 @@ export interface SyncResult {
   echoed?: number;
   conflicts?: { code: string; arrival: string; departure: string; source: string }[];
 }
-type LinkRow = { id: string; url: string; property_id: string; last_sync_at: string | null };
+type ClaimedLink = { id: string; url: string; hash: string | null; claimedAt: string };
+type ParsedFeed = ReturnType<typeof parseOtaCalendar>;
 
-// New tables are outside the generated Database types.
 export const untyped = (client: unknown) => client as SupabaseClient;
 
-/** Downloads one OTA calendar and applies it. Errors are recorded, never thrown. */
-export async function syncCalendarLink(linkId: string): Promise<SyncResult> {
-  const admin = untyped(supabaseAdminClient());
-  const { data: rows, error } = await admin.rpc("pms_service_calendar_links", {
-    only_link: linkId,
-  });
-  if (error || !rows?.length)
-    throw new DomainError("NOT_FOUND", "La conexión de calendario ya no existe.", 404);
-  return applyLink(admin, rows[0] as LinkRow);
+function readBookings(all: ParsedFeed) {
+  const booked = bookedEvents(all);
+  return {
+    ignored: all.filter((event) => !event.cancelled && event.kind === "unavailable").length,
+    events: booked.map(({ uid, arrival, departure, cancelled, confirmed, guestName, externalCode }) => ({
+      uid, arrival, departure, cancelled, confirmed, guestName, externalCode,
+    })),
+  };
 }
 
-async function applyLink(admin: SupabaseClient, link: LinkRow): Promise<SyncResult> {
-  let events: unknown = [];
-  let failure: string | null = null;
+const downloadFailure = (error: unknown) => error instanceof DomainError ? error.message : "No pudimos leer el calendario.";
+
+/** Downloads one OTA calendar (or uses the snapshot just validated on connect). */
+export async function syncCalendarLink(linkId: string, checked?: { url: string; feed: ParsedFeed }): Promise<SyncResult> {
+  const link = await serviceRpc<ClaimedLink | { retryAfter: number } | null>("pms_service_calendar_claim_one", { link: linkId, expected_url: checked?.url ?? null });
+  const busy = { ok: false, error: "La conexión cambió o ya se está sincronizando. Vuelve a cargar su estado en un momento." };
+  if (!link) return busy;
+  if ("retryAfter" in link)
+    return { ok: false, retryAfter: link.retryAfter, error: `Espera ${link.retryAfter} s para volver a sincronizar este calendario.` };
+
+  const lease = { id: link.id, claimedAt: link.claimedAt };
+  let item: Record<string, unknown>;
   let ignored = 0;
   try {
-    const all = parseOtaCalendar(await fetchCalendar(link.url));
-    // Only real bookings close dates. Availability marks are dropped here, so
-    // blocks a previous sync created from them are released by the apply step.
-    const booked = bookedEvents(all);
-    ignored = all.filter((e) => !e.cancelled).length - booked.filter((e) => !e.cancelled).length;
-    // `confirmed` keeps real OTA bookings apart from echoes of retreat dates.
-    events = booked.map(({ uid, arrival, departure, cancelled, confirmed }) => ({ uid, arrival, departure, cancelled, confirmed }));
-  } catch (e) {
-    failure = e instanceof DomainError ? e.message : "No pudimos leer el calendario.";
+    const snapshot = checked?.url === link.url ? checked.feed : parseOtaCalendar(await fetchCalendar(link.url));
+    const booked = readBookings(snapshot);
+    ignored = booked.ignored;
+    item = { ...lease, events: booked.events };
+  } catch (error) {
+    item = { ...lease, failure: downloadFailure(error) };
   }
-  const { data, error } = await admin.rpc("pms_service_calendar_apply", {
-    link: link.id,
-    events,
-    failure,
-  });
+  const { data, error } = await untyped(supabaseAdminClient()).rpc("pms_service_calendar_commit", { item });
   if (error) return { ok: false, error: "No pudimos guardar el calendario. Inténtalo de nuevo." };
-  return { ...(data as SyncResult), ignored };
+  const result = data as SyncResult & { stale?: boolean };
+  return result.stale ? busy : { ...result, ignored };
 }
 
-/** Cron: every link, oldest first, within the time budget. */
-export async function syncAllCalendarLinks(budgetMs = 45000) {
-  const started = Date.now();
-  const admin = untyped(supabaseAdminClient());
-  const { data, error } = await admin.rpc("pms_service_calendar_links", { only_link: null });
-  if (error) {
-    console.error("[calendar links unavailable]", error.code, error.message, error.hint ?? "");
-    throw new Error("calendar links unavailable");
-  }
-  const results: { id: string; ok: boolean; error?: string }[] = [];
-  for (const link of (data ?? []) as LinkRow[]) {
-    if (Date.now() - started > budgetMs) break;
-    const r = await applyLink(admin, link);
-    results.push({ id: link.id, ok: r.ok, error: r.error });
-  }
-  return { total: (data ?? []).length, synced: results.length, failed: results.filter((r) => !r.ok).length };
+/** Same bookings → same hash (OTAs stamp every download with the time). */
+export async function calendarHash(text: string) {
+  const stable = text.replace(/^(DTSTAMP|LAST-MODIFIED|CREATED|PRODID|X-PUBLISHED-TTL|REFRESH-INTERVAL)[^\n]*\n/gim, "");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`ota-snapshot-v3\n${stable}`));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Cron: a batch of calendars, oldest first. The database hands each one to a
+ * single run, so several cron jobs can work at the same time. Downloads run in
+ * parallel, unchanged calendars are not even parsed, and everything is saved
+ * with one request: about 14 requests for 12 calendars.
+ */
+export async function syncCalendarBatch(options: { max?: number; every?: number } = {}) {
+  const claimed = await serviceRpc<ClaimedLink[]>("pms_service_calendar_claim_leased", {
+    max_items: options.max ?? 12,
+    every_seconds: options.every ?? 300,
+  });
+  if (!claimed?.length) return { claimed: 0 };
+  const items: Record<string, unknown>[] = [];
+  const queue = [...claimed];
+  // Leave one of the Worker’s six simultaneous connections free.
+  await Promise.all(
+    Array.from({ length: 5 }, async () => {
+      for (let link = queue.shift(); link; link = queue.shift()) {
+        const lease = { id: link.id, claimedAt: link.claimedAt };
+        try {
+          const text = await fetchCalendar(link.url);
+          const hash = await calendarHash(text);
+          if (link.hash === hash) items.push({ ...lease, hash, unchanged: true });
+          else
+            items.push({
+              ...lease,
+              hash,
+              events: readBookings(parseOtaCalendar(text)).events,
+            });
+        } catch (e) {
+          items.push({ ...lease, failure: downloadFailure(e) });
+        }
+      }
+    }),
+  );
+  const result = await serviceRpc<Record<string, number>>("pms_service_calendar_apply_leased_batch", { items });
+  return { claimed: claimed.length, ...result };
 }
 
 /** Records that an OTA (or anyone holding the link) downloaded an export feed. */

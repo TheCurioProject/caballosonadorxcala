@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import Link from "next/link";
 import { useWorkspace } from "@/cala/features/workspace/context";
 import { Form, Modal } from "@/cala/components/ui/primitives";
+import { calendarUnits } from "./connectors";
 export function IcalPanel() {
   const { data } = useWorkspace();
   return <PropertyIcalPanel key={data.currentPropertyId} />;
@@ -10,20 +11,16 @@ export function IcalPanel() {
 function PropertyIcalPanel() {
   const fieldId = useId();
   const { data, command } = useWorkspace();
-  const units = data.units.filter(
-    (u) =>
-      u.propertyId === data.currentPropertyId &&
-      u.active &&
-      data.inventoryTypes.some((t) => t.id === u.inventoryTypeId && t.active),
-  );
-  const [unitId, setUnitId] = useState(units[0]?.id ?? "");
+  const units = calendarUnits(data);
+  const [selectedUnitId, setUnitId] = useState(units[0]?.id ?? "");
+  const unitId = units.find((unit) => unit.id === selectedUnitId)?.id ?? "";
   const [url, setUrl] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [language, setLanguage] = useState("es");
   const [importId, setImportId] = useState("");
   const importJob = data.jobs.find((job) => job.id === importId);
-  const token = url
+  const token = unitId && url
     ? new URL(url, window.location.origin).searchParams.get("token")
     : "";
   const widgetUrl = token
@@ -54,9 +51,10 @@ function PropertyIcalPanel() {
             setImportId("");
           }}
         >
+          {!unitId && <option value="" disabled>Selecciona una unidad</option>}
           {units.map((u) => (
             <option key={u.id} value={u.id}>
-              {u.name}
+              {u.label}
             </option>
           ))}
         </select>
@@ -123,7 +121,7 @@ function PropertyIcalPanel() {
           </div>
         </div>
       )}
-      {url && (
+      {token && (
         <div className="notice">
           <div>
             <p>

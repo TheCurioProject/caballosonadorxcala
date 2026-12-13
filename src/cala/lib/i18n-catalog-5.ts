@@ -160,7 +160,7 @@ export const catalog5: Record<string, string> = {
   "Ese cupón ya no existe. Recarga la lista.": "That coupon no longer exists. Reload the list.",
   // Team invitations (one-time link chosen-password flow)
   "Activa tu cuenta": "Activate your account",
-  "Te invitaron al equipo de Casa Caballo Soñador. Elige una contraseña para entrar.": "You were invited to the Casa Caballo Soñador team. Choose a password to sign in.",
+  "Te invitaron a un equipo en CALA. Elige una contraseña para entrar.": "You were invited to a team in CALA. Choose a password to sign in.",
   "Activando…": "Activating…",
   "Activar y entrar": "Activate and sign in",
   "Después entrarás con tu correo y esta contraseña.": "From then on you'll sign in with your email and this password.",
@@ -199,7 +199,7 @@ export const catalog5: Record<string, string> = {
   "Aún no ha activado su cuenta: no puede entrar hasta que elija su contraseña desde el correo de activación.": "They haven't activated their account yet: they can't sign in until they choose their password from the activation email.",
   "Reenviar correo de activación": "Resend activation email",
   "Cuenta activada. Ahora inicia sesión con tu correo y tu nueva contraseña.": "Account activated. Now sign in with your email and your new password.",
-  "Te invitaron al equipo de Casa Caballo Soñador. Elige tu propia contraseña para activar tu cuenta.": "You were invited to the Casa Caballo Soñador team. Choose your own password to activate your account.",
+  "Te invitaron a un equipo en CALA. Elige tu propia contraseña para activar tu cuenta.": "You were invited to a team in CALA. Choose your own password to activate your account.",
   "Activar mi cuenta": "Activate my account",
   "Después iniciarás sesión con tu correo y esta contraseña.": "Afterwards you'll sign in with your email and this password.",
   "Esa persona ya está invitada. Usa «Reenviar correo de activación» en su ficha.": "That person is already invited. Use “Resend activation email” on their card.",
@@ -218,8 +218,8 @@ export const catalog5: Record<string, string> = {
   "Responder desde {email}": "Reply from {email}",
   "Responder desde mi correo": "Reply from my e-mail",
   "Responde a tus huéspedes desde CALA": "Reply to your guests from CALA",
-  "Las OTAs aceptan respuestas por correo solo si salen del correo con el que entras a {list}. CALA enviará tus respuestas desde ese correo y llegarán al chat de la reserva. Queda una copia en tus Enviados.":
-    "OTAs accept e-mail replies only when they come from the address you sign in to {list} with. CALA will send your replies from that address and they will reach the booking's chat. A copy stays in your Sent folder.",
+  "Las OTAs aceptan respuestas por correo solo si salen del correo con el que entras a {list}. CALA enviará tus respuestas desde ese correo al buzón de la plataforma.":
+    "OTAs accept e-mail replies only when they come from the address you sign in to {list} with. CALA will send replies from that address to the platform's relay.",
   "CALA responde desde {email} ({host}) · comprobado {when}": "CALA replies from {email} ({host}) · verified {when}",
   "Te enviamos un correo de prueba a {email}. Búscalo en tu bandeja: confirma que CALA puede enviar.":
     "We sent a test e-mail to {email}. Look for it in your inbox: it confirms CALA can send.",
@@ -281,8 +281,8 @@ export const catalog5: Record<string, string> = {
   "Google no aceptó el correo o la contraseña de aplicación. Revisa que la contraseña sea la de 16 letras que te dio Google (sin espacios) y que la verificación en dos pasos siga activa.":
     "Google didn't accept the e-mail or app password. Check it's the 16-letter password Google gave you (no spaces) and that 2-Step Verification is still on.",
   "El servidor no aceptó el usuario o la contraseña. Revisa que sea una contraseña de aplicación.": "The server didn't accept the user or password. Check it's an app password.",
-  "Tu proveedor no permite enviar por SMTP con esta cuenta. Pide que lo activen o usa otro correo registrado en las OTAs.":
-    "Your provider doesn't allow SMTP sending for this account. Ask them to enable it or use another e-mail registered with the OTAs.",
+  "Tu proveedor de correo no permite que otras aplicaciones envíen con esta cuenta. Responde con «Copiar y abrir» o conecta otro correo registrado en tus OTAs.":
+    "Your e-mail provider doesn't let other apps send from this account. Reply with “Copy and open” or connect another e-mail registered with your OTAs.",
   "No se pudo conectar con el servidor de correo. Revisa el servidor y el puerto e inténtalo de nuevo.": "Couldn't connect to the mail server. Check the server and port and try again.",
   "La OTA no aceptó la dirección de respuesta de esta conversación.": "The OTA didn't accept this conversation's reply address.",
   "El servidor de correo respondió: {error}": "The mail server replied: {error}",
@@ -445,4 +445,19 @@ export const catalog5: Record<string, string> = {
   "No se pudo cargar. Inténtalo de nuevo.": "Could not load. Try again.",
   Disponible: "Available",
   Reembolsado: "Refunded",
+  // ATV Tours: group price shared by every tour
+  "Precio de los tours": "Tour pricing",
+  "Un mismo precio por grupo para todos los tours. Se muestra en el recuadro «Precios» de la página de tours y se cobra así en las reservas.":
+    "One group price for every tour. It is shown in the “Pricing” box of the tours page and charged that way in bookings.",
+  "Usar precio por grupo": "Use group pricing",
+  "Precio base (MXN)": "Base price (MXN)",
+  "Personas incluidas": "People included",
+  "Cada persona adicional (MXN)": "Each additional person (MXN)",
+  "Nota opcional (español)": "Optional note (Spanish)",
+  "Nota opcional (inglés)": "Optional note (English)",
+  "Desactivado: cada tour cobra su propio precio por persona.": "Off: each tour charges its own price per person.",
+  "Guardar precio": "Save pricing",
+  "Precio común de los tours": "Shared tour price",
+  "Revisa los precios: deben ser números positivos y de 1 a 20 personas incluidas.": "Check the prices: they must be positive numbers, with 1 to 20 people included.",
+  "Precio de los tours guardado. Ya se ve en la web y se cobra así.": "Tour pricing saved. It now shows on the website and is charged that way.",
 };

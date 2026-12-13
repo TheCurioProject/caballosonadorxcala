@@ -4,6 +4,8 @@ import { stripe } from '@/lib/stripe';
 import prisma from '@/lib/prisma';
 import { getBilingualText } from '@/lib/bilingual';
 import { checkoutCancelUrl } from '@/lib/checkoutHolds.server';
+import { getTourPricing } from '@/lib/tours.server';
+import { activePricing, tourTotal } from '@/lib/tourPricing';
 import { CHECKOUT_SECONDS, activeServiceWhere, hotelToday, parseCalendarDate, validGuest } from '@/lib/bookingPolicy';
 
 export const dynamic = 'force-dynamic';
@@ -39,10 +41,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Número de pasajeros inválido' }, { status: 400 });
     }
 
+    const groupPricing = serviceType === 'TOUR' ? activePricing(await getTourPricing()) : null;
     const catalog = serviceType === 'TOUR'
       ? (await prisma.tourDestination.findMany({ where: { isActive: true } })).map(item => ({ ...item, price: item.pricePerPax }))
       : await prisma.servicePricing.findMany({ where: { isActive: true, serviceType: { in: ['FOOD', 'FOOD_SERVICE', 'FOOD_PRICE', 'FOOD_DISH'] } } });
-    const verified: { id: number; name: string; unitPrice: number; quantity: number }[] = [];
+    // `total` is set for group-priced tours (charged as one line for the whole group).
+    const verified: { id: number; name: string; unitPrice: number; quantity: number; total?: number }[] = [];
     for (const item of items) {
       if (!item || typeof item !== 'object' || typeof item.name !== 'string') return NextResponse.json({ error: 'Servicio inválido' }, { status: 400 });
       const match = catalog.find(entry => item.id != null ? entry.id === Number(item.id) :
@@ -52,9 +56,10 @@ export async function POST(req: Request) {
           (serviceType === 'TOUR' && quantity !== Number(pax))) {
         return NextResponse.json({ error: 'Servicio o cantidad inválidos' }, { status: 400 });
       }
-      verified.push({ id: match.id, name: match.name, unitPrice: Math.round(match.price * 100) / 100, quantity });
+      const total = groupPricing ? tourTotal(groupPricing, match.price, quantity) : undefined;
+      verified.push({ id: match.id, name: match.name, unitPrice: total != null ? Math.round((total / quantity) * 100) / 100 : Math.round(match.price * 100) / 100, quantity, total });
     }
-    const serverTotal = verified.reduce((sum, item) => sum + Math.round(item.unitPrice * 100) * item.quantity, 0) / 100;
+    const serverTotal = verified.reduce((sum, item) => sum + (item.total != null ? Math.round(item.total * 100) : Math.round(item.unitPrice * 100) * item.quantity), 0) / 100;
     if (serverTotal <= 0 || Math.abs(serverTotal - totalPrice) > 0.01) {
       return NextResponse.json({ error: 'Los precios han cambiado. Recarga la página.' }, { status: 409 });
     }
@@ -82,10 +87,13 @@ export async function POST(req: Request) {
         allow_promotion_codes: true,
         expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SECONDS,
         payment_method_types: ['card'],
-        line_items: verified.filter(item => item.unitPrice > 0).map(item => ({
+        line_items: verified.filter(item => (item.total ?? item.unitPrice) > 0).map(item => item.total != null ? {
+          price_data: { currency: 'mxn', product_data: { name: `${getBilingualText(item.name)} · ${item.quantity} ${lang === 'en' ? 'people' : 'personas'}` }, unit_amount: Math.round(item.total * 100) },
+          quantity: 1,
+        } : {
           price_data: { currency: 'mxn', product_data: { name: getBilingualText(item.name) }, unit_amount: Math.round(item.unitPrice * 100) },
           quantity: item.quantity,
-        })),
+        }),
         mode: 'payment',
         success_url: `${origin}/${lang}/checkout/success/?session_id={CHECKOUT_SESSION_ID}&service_booking_id=${booking.id}`,
         cancel_url: checkoutCancelUrl(origin, 's', booking.id, `/${lang}/`), customer_email: guestEmail,

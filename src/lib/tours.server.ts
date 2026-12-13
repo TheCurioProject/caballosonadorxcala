@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import { z } from 'zod';
+import type { TourPricing } from '@/lib/tourPricing';
 
 /** One ATV tour as edited in CALA and shown on /tours and in the booking modal. */
 export interface SiteTour {
@@ -144,4 +145,43 @@ export async function deleteTour(id: number) {
 /** Saves a new display order: ids first to last. */
 export async function reorderTours(ids: number[]) {
   await prisma.$transaction(ids.map((id, index) => prisma.$executeRaw`UPDATE site.tour_destinations SET sort_order=${index + 1} WHERE id=${id}`));
+}
+
+// ---- group pricing (migration 20261213000000_site_tour_pricing.sql) ---------
+
+/** The price shared by all tours, or null while the table does not exist yet. */
+export async function getTourPricing(): Promise<TourPricing | null> {
+  if (process.env.DATA_BACKEND !== 'supabase') return null;
+  try {
+    const rows = await prisma.$queryRaw<Array<{ enabled: boolean; base_price: unknown; base_people: number; extra_price: unknown; note_es: string; note_en: string }>>`
+      SELECT enabled, base_price, base_people, extra_price, note_es, note_en FROM site.tour_pricing WHERE id = 1`;
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      enabled: r.enabled,
+      basePrice: Number(r.base_price),
+      basePeople: Number(r.base_people),
+      extraPrice: Number(r.extra_price),
+      note: { es: r.note_es, en: r.note_en },
+    };
+  } catch (error) {
+    if (missingSchema(error)) return null;
+    throw error;
+  }
+}
+
+export const tourPricingInput = z.object({
+  enabled: z.boolean(),
+  basePrice: z.number().min(0).max(1_000_000),
+  basePeople: z.number().int().min(1).max(20),
+  extraPrice: z.number().min(0).max(1_000_000),
+  note: z.object({ es: text(300), en: text(300) }),
+});
+
+export async function saveTourPricing(input: z.infer<typeof tourPricingInput>) {
+  await prisma.$executeRaw`
+    INSERT INTO site.tour_pricing(id, enabled, base_price, base_people, extra_price, note_es, note_en, updated_at)
+    VALUES(1, ${input.enabled}, ${input.basePrice}, ${input.basePeople}, ${input.extraPrice}, ${input.note.es}, ${input.note.en}, now())
+    ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled, base_price=excluded.base_price, base_people=excluded.base_people,
+      extra_price=excluded.extra_price, note_es=excluded.note_es, note_en=excluded.note_en, updated_at=now()`;
 }

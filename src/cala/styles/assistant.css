@@ -1,0 +1,1374 @@
+/*
+ * CALA · Assistant
+ * -------------------------------------------------------------------------
+ * The agent's mark and its window. Motion rules (see the landing's lessons):
+ * only transform and opacity move; every loop exists only while the window is
+ * open; nothing moves for people who ask for less motion; phones and devices
+ * that save data or memory (html[data-ai-lite]) get the lighter version.
+ *
+ *   Phone (<= 760px)  a sheet from the bottom, full height, thumb-sized
+ *   Tablet / desktop  a panel on the right, the page dimmed behind it
+ */
+
+.cala-admin {
+  --ai-deep: #102a2a;
+  --ai-sea: #2f7773;
+  --ai-foam: #9fd0c8;
+  --ai-sand: #e8c9a0;
+  --ai-clay: #c97352;
+}
+
+/* ---------------------------------------------------------------------- */
+/* 1. The mark                                                             */
+/* ---------------------------------------------------------------------- */
+
+.cala-admin .ai-mark {
+  --ai-size: 40px;
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--ai-size);
+  height: var(--ai-size);
+  isolation: isolate;
+}
+.cala-admin .ai-mark > span {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.cala-admin .ai-mark-halo {
+  inset: -16%;
+  z-index: -1;
+  background: conic-gradient(from 0deg, transparent 0 14%, var(--ai-foam) 26%, transparent 42% 58%, var(--ai-sand) 72%, transparent 88%);
+  opacity: 0;
+  filter: blur(calc(var(--ai-size) * 0.07));
+  transition: opacity 0.5s var(--motion-ease);
+}
+.cala-admin .ai-mark-orb {
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 32% 24%, var(--ai-foam) 0, var(--ai-sea) 46%, var(--ai-deep) 100%);
+  box-shadow:
+    inset 0 0 0 1px #ffffff2e,
+    0 calc(var(--ai-size) * 0.08) calc(var(--ai-size) * 0.3) #102a2a2e;
+  transition: filter 0.6s var(--motion-ease);
+}
+/* A big soft square turning under the surface reads as a rolling wave. */
+.cala-admin .ai-mark-tide {
+  left: -60%;
+  bottom: -118%;
+  width: 220%;
+  height: 160%;
+  border-radius: 42% !important;
+  background: #f5f2ea2b;
+  transform-origin: 50% 50%;
+}
+.cala-admin .ai-mark-tide-2 {
+  bottom: -126%;
+  background: #f5f2ea1c;
+  border-radius: 39% !important;
+}
+.cala-admin .ai-mark-glyph {
+  inset: 13%;
+  border-radius: 0 !important;
+  background: #fffdf8;
+  -webkit-mask: url("/cala/assets/brand/cala-isotype.svg") center / 176% auto no-repeat;
+  mask: url("/cala/assets/brand/cala-isotype.svg") center / 176% auto no-repeat;
+}
+.cala-admin .ai-mark-shine {
+  inset: 6% 30% 58% 10%;
+  background: radial-gradient(closest-side, #ffffff59, transparent);
+}
+.cala-admin .ai-mark-ripple {
+  inset: 0;
+  border: 1.5px solid var(--accent);
+  opacity: 0;
+}
+
+/* States. Loops only inside the open window or the team's hero. */
+.cala-admin :is(.ai-sheet, .ai-health-hero) .ai-mark[data-state="idle"] .ai-mark-orb,
+.cala-admin :is(.ai-sheet, .ai-health-hero) .ai-mark[data-state="off"] .ai-mark-orb {
+  animation: ai-breathe 5.2s ease-in-out infinite;
+}
+.cala-admin :is(.ai-sheet, .ai-health-hero) .ai-mark:not([data-state="still"]) .ai-mark-tide {
+  animation: ai-roll 7s linear infinite;
+}
+.cala-admin :is(.ai-sheet, .ai-health-hero) .ai-mark:not([data-state="still"]) .ai-mark-tide-2 {
+  animation: ai-roll 11s linear infinite reverse;
+}
+.cala-admin .ai-mark[data-state="thinking"] .ai-mark-halo {
+  opacity: 0.95;
+  animation: ai-turn 1.6s linear infinite;
+}
+.cala-admin .ai-mark[data-state="thinking"] .ai-mark-tide {
+  animation-duration: 2.6s !important;
+}
+.cala-admin .ai-mark[data-state="thinking"] .ai-mark-tide-2 {
+  animation-duration: 3.8s !important;
+}
+.cala-admin .ai-mark[data-state="thinking"] .ai-mark-glyph {
+  animation: ai-sway 1.9s ease-in-out infinite;
+}
+.cala-admin .ai-mark[data-state="writing"] .ai-mark-halo {
+  opacity: 0.55;
+  animation: ai-turn 3.4s linear infinite;
+}
+.cala-admin .ai-mark[data-state="writing"] .ai-mark-glyph {
+  animation: ai-nod 1.2s ease-in-out infinite;
+}
+.cala-admin .ai-mark[data-state="done"] .ai-mark-ripple {
+  animation: ai-ripple 1s var(--motion-ease) both;
+}
+.cala-admin .ai-mark[data-state="guard"] .ai-mark-orb {
+  background: radial-gradient(circle at 32% 24%, #f6dcc2 0, var(--ai-clay) 52%, #6e3a28 100%);
+}
+.cala-admin .ai-mark[data-state="guard"] .ai-mark-ripple {
+  border-color: var(--ai-clay);
+  animation: ai-ripple 1.1s var(--motion-ease) both;
+}
+.cala-admin .ai-mark[data-state="off"] .ai-mark-orb {
+  filter: saturate(0.35) brightness(1.05);
+}
+
+@keyframes ai-breathe {
+  50% {
+    transform: scale(1.04);
+  }
+}
+@keyframes ai-roll {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ai-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ai-sway {
+  0%,
+  100% {
+    transform: rotate(-9deg) scale(0.97);
+  }
+  50% {
+    transform: rotate(9deg) scale(1.03);
+  }
+}
+@keyframes ai-nod {
+  50% {
+    transform: translateY(-4%) scale(1.02);
+  }
+}
+@keyframes ai-ripple {
+  from {
+    opacity: 0.7;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* 2. The window                                                           */
+/* ---------------------------------------------------------------------- */
+
+.cala-admin .ai-sheet {
+  position: fixed;
+  inset: 12px 12px 12px auto;
+  width: min(440px, calc(100vw - 24px));
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 30px 90px #102a2a33;
+  overflow: hidden;
+}
+.cala-admin .ai-sheet[open] {
+  display: flex;
+  animation: ai-panel-in 0.46s var(--motion-ease) both;
+}
+.cala-admin .ai-sheet::backdrop {
+  background: #102a2a2e;
+  animation: ai-fade 0.3s ease both;
+}
+.cala-admin .ai-sheet.ai-closing {
+  animation: ai-panel-out 0.22s ease-in both;
+}
+.cala-admin .ai-sheet.ai-closing::backdrop {
+  animation: ai-fade 0.22s ease-in reverse both;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cala-admin .ai-sheet::backdrop {
+    backdrop-filter: blur(2px);
+  }
+}
+@keyframes ai-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.985);
+  }
+}
+@keyframes ai-panel-out {
+  to {
+    opacity: 0;
+    transform: translateX(22px);
+  }
+}
+@keyframes ai-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.cala-admin .ai-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
+.cala-admin .ai-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 14px 14px 18px;
+  border-bottom: 1px solid var(--subtle);
+  background: linear-gradient(180deg, var(--accent-soft), transparent 140%);
+}
+.cala-admin .ai-head-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.cala-admin .ai-head h2 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.cala-admin .ai-head small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cala-admin .ai-grip {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 38px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--border);
+  transform: translateX(-50%);
+}
+
+.cala-admin .ai-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 20px 18px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+/* Welcome */
+.cala-admin .ai-welcome {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: auto 0;
+  padding: 18px 4px 8px;
+  text-align: center;
+}
+.cala-admin .ai-welcome .ai-mark {
+  margin-bottom: 8px;
+}
+.cala-admin .ai-welcome h3 {
+  margin: 0;
+  font-family: "Instrument Serif", Georgia, serif;
+  font-size: 1.75rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  animation: ai-rise 0.6s var(--motion-ease) 0.08s both;
+}
+.cala-admin .ai-welcome p {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  animation: ai-rise 0.6s var(--motion-ease) 0.16s both;
+}
+.cala-admin .ai-context {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 0.76rem;
+  animation: ai-rise 0.6s var(--motion-ease) 0.22s both;
+}
+.cala-admin .ai-suggestions {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin-top: 10px;
+}
+.cala-admin .ai-suggestions button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 46px;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+  animation: ai-rise 0.55s var(--motion-ease) both;
+  animation-delay: calc(0.3s + var(--i) * 0.07s);
+  transition:
+    border-color 0.2s var(--motion-ease),
+    background 0.2s var(--motion-ease),
+    transform 0.2s var(--motion-ease);
+}
+.cala-admin .ai-suggestions button:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  transform: translateX(2px);
+}
+.cala-admin .ai-suggestions button :is(svg, .icon) {
+  flex: none;
+  color: var(--accent);
+}
+@keyframes ai-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Messages */
+.cala-admin .ai-msg p,
+.cala-admin .ai-msg ol,
+.cala-admin .ai-msg ul {
+  margin: 0;
+}
+.cala-admin .ai-user {
+  align-self: flex-end;
+  max-width: 86%;
+  padding: 10px 14px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.93rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cala-admin .ai-user.ai-fresh {
+  animation: ai-send 0.38s var(--motion-spring) both;
+  transform-origin: 100% 100%;
+}
+@keyframes ai-send {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+}
+.cala-admin .ai-answer {
+  align-self: stretch;
+  display: grid;
+  gap: 10px;
+  padding: 2px 2px 6px;
+  font-size: 0.94rem;
+  line-height: 1.58;
+}
+.cala-admin .ai-answer-text {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.cala-admin .ai-answer-text > div {
+  display: grid;
+  gap: 10px;
+}
+.cala-admin .ai-answer ol,
+.cala-admin .ai-answer ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 1.3em;
+}
+.cala-admin .ai-answer li::marker {
+  color: var(--accent);
+  font-weight: 650;
+}
+.cala-admin .ai-answer strong {
+  font-weight: 650;
+}
+.cala-admin .ai-answer[data-mode="refused"],
+.cala-admin .ai-answer[data-mode="blocked"],
+.cala-admin .ai-answer[data-mode="limit"],
+.cala-admin .ai-answer[data-mode="error"] {
+  padding: 12px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: 14px;
+  background: var(--warning-bg);
+}
+.cala-admin .ai-answer[data-mode="error"] {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+.cala-admin .ai-tag {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.cala-admin .ai-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warning);
+  font-size: 0.8rem;
+}
+
+/* Words arrive one after another, a soft rise (and a blur only where it is cheap). */
+.cala-admin .ai-w {
+  display: inline-block;
+  animation: ai-word 0.44s var(--motion-ease) both;
+  animation-delay: calc(var(--i) * 22ms);
+}
+@keyframes ai-word {
+  from {
+    opacity: 0;
+    transform: translateY(0.32em);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  html:not([data-ai-lite]) .cala-admin .ai-w {
+    animation-name: ai-word-soft;
+  }
+  @keyframes ai-word-soft {
+    from {
+      opacity: 0;
+      transform: translateY(0.32em);
+      filter: blur(5px);
+    }
+  }
+}
+
+.cala-admin .ai-answer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cala-admin .ai-fresh .ai-answer-foot {
+  animation: ai-rise 0.45s var(--motion-ease) both;
+  animation-delay: var(--delay, 0ms);
+}
+.cala-admin .ai-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 8px 4px 11px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.2s var(--motion-ease);
+}
+.cala-admin .ai-source:hover {
+  transform: translateY(-1px);
+}
+.cala-admin .ai-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted);
+}
+.cala-admin .ai-rate small {
+  font-size: 0.76rem;
+}
+.cala-admin .ai-rate button {
+  min-width: 36px;
+  min-height: 30px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.cala-admin .ai-rate button:hover {
+  background: var(--subtle);
+}
+
+/* Thinking: the mark turns, the words say what it is doing, the tide rolls. */
+.cala-admin .ai-thinking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  animation: ai-rise 0.4s var(--motion-ease) both;
+}
+.cala-admin .ai-phase {
+  animation:
+    ai-phase 0.45s var(--motion-ease) both,
+    ai-glow 2.2s ease-in-out 0.45s infinite;
+}
+@keyframes ai-phase {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes ai-glow {
+  50% {
+    opacity: 0.55;
+  }
+}
+.cala-admin .ai-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.cala-admin .ai-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: ai-dot 1.1s ease-in-out infinite;
+}
+.cala-admin .ai-dots i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+.cala-admin .ai-dots i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+@keyframes ai-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+
+/* Composer */
+.cala-admin .ai-composer {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--subtle);
+  background: var(--surface);
+}
+.cala-admin .ai-composer form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg);
+  transition:
+    border-color 0.2s var(--motion-ease),
+    box-shadow 0.2s var(--motion-ease);
+}
+.cala-admin .ai-composer form:focus-within {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.cala-admin .ai-composer textarea {
+  flex: 1;
+  min-height: 24px;
+  max-height: 132px;
+  padding: 7px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  resize: none;
+}
+.cala-admin .ai-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+  transition:
+    transform 0.2s var(--motion-spring),
+    opacity 0.2s ease;
+}
+.cala-admin .ai-send svg {
+  width: 20px;
+  height: 20px;
+}
+.cala-admin .ai-send:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.05);
+}
+.cala-admin .ai-send:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.cala-admin .ai-send:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.cala-admin .ai-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cala-admin .ai-foot small {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+.cala-admin .ai-foot button {
+  flex: none;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent-hover);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cala-admin .ai-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 0.82rem;
+}
+.cala-admin .ai-count {
+  position: absolute;
+  top: -22px;
+  right: 18px;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+/* ---------------------------------------------------------------------- */
+/* 3. Phone: a sheet from the bottom                                       */
+/* ---------------------------------------------------------------------- */
+
+.cala-admin .ai-sheet.ai-sheet-phone {
+  inset: auto 0 0 0;
+  width: 100%;
+  height: calc(100dvh - max(env(safe-area-inset-top), 10px) - 8px);
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -20px 60px #102a2a30;
+}
+.cala-admin .ai-sheet.ai-sheet-phone[open] {
+  animation: ai-sheet-in 0.5s var(--motion-ease) both;
+}
+.cala-admin .ai-sheet.ai-sheet-phone.ai-closing {
+  animation: ai-sheet-out 0.22s ease-in both;
+}
+@keyframes ai-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes ai-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+.cala-admin .ai-sheet-phone .ai-head {
+  padding: 20px 10px 12px 16px;
+}
+.cala-admin .ai-sheet-phone .ai-head .icon-button {
+  width: 44px;
+  height: 44px;
+}
+.cala-admin .ai-sheet-phone .ai-body {
+  padding: 16px 14px 8px;
+}
+.cala-admin .ai-sheet-phone .ai-welcome h3 {
+  font-size: 1.6rem;
+}
+.cala-admin .ai-sheet-phone .ai-suggestions button {
+  min-height: 50px;
+  font-size: 0.95rem;
+}
+.cala-admin .ai-sheet-phone .ai-composer {
+  padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+}
+/* iOS zooms into fields under 16px; a native app never does. */
+.cala-admin .ai-sheet-phone .ai-composer textarea {
+  font-size: 16px;
+}
+.cala-admin .ai-sheet-phone .ai-send {
+  width: 44px;
+  height: 44px;
+}
+.cala-admin .ai-sheet-phone .ai-foot {
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 4px;
+  text-align: center;
+}
+.cala-admin .ai-sheet-phone .ai-foot button {
+  min-height: 40px;
+}
+.cala-admin .ai-sheet-phone .ai-rate {
+  margin-left: 0;
+}
+
+/* Touch tablets: bigger targets, same panel. */
+@media (pointer: coarse) and (min-width: 761px) {
+  .cala-admin .ai-sheet .ai-suggestions button {
+    min-height: 50px;
+  }
+  .cala-admin .ai-send {
+    width: 44px;
+    height: 44px;
+  }
+  .cala-admin .ai-rate button,
+  .cala-admin .ai-source {
+    min-height: 38px;
+  }
+}
+
+/* Wide screens: a little more room to read. */
+@media (min-width: 1500px) {
+  .cala-admin .ai-sheet:not(.ai-sheet-phone) {
+    width: 480px;
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* 4. The assistant in menus                                               */
+/* ---------------------------------------------------------------------- */
+
+.cala-admin .assistant-menu .ai-menu-item .assistant-menu-icon,
+.cala-admin .m-help-actions .ai-menu-item > .ai-mark {
+  background: none;
+}
+.cala-admin .ai-menu-item .ai-mark {
+  margin: -2px 0;
+}
+.cala-admin .ai-menu-new {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: 2px;
+}
+.cala-admin .support-ai {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--accent-border);
+  border-radius: 18px;
+  background: linear-gradient(120deg, var(--accent-soft), var(--surface) 70%);
+}
+.cala-admin .support-ai div {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+.cala-admin .support-ai small {
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .cala-admin .support-ai {
+    flex-wrap: wrap;
+  }
+  .cala-admin .support-ai .button {
+    width: 100%;
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* 5. Less motion                                                          */
+/* ---------------------------------------------------------------------- */
+
+html[data-ai-lite] .cala-admin .ai-mark-halo {
+  filter: none;
+}
+html[data-ai-lite] .cala-admin .ai-mark-tide-2 {
+  display: none;
+}
+html[data-ai-lite] .cala-admin .ai-sheet::backdrop {
+  backdrop-filter: none;
+}
+/* The consultant: its door on the welcome, and the consent card. */
+.cala-admin .ai-consult {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px 12px 12px 12px;
+  overflow: hidden;
+  border: 1px solid var(--accent-border);
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--accent-soft), var(--bg) 70%);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: ai-rise 0.55s var(--motion-ease) 0.26s both;
+  transition:
+    transform 0.2s var(--motion-ease),
+    border-color 0.2s var(--motion-ease);
+}
+.cala-admin .ai-consult::after {
+  /* A slow glint across the card, once, to say "this one is new". */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--ai-foam) 38%, transparent) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: ai-glint 1.4s var(--motion-ease) 0.9s 1 both;
+  pointer-events: none;
+}
+.cala-admin .ai-consult:hover:not(:disabled) {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.cala-admin .ai-consult > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+.cala-admin .ai-consult strong {
+  font-size: 0.95rem;
+}
+.cala-admin .ai-consult small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+.cala-admin .ai-consult-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 32% 24%, var(--ai-foam) 0, var(--ai-sea) 60%, var(--ai-deep) 100%);
+  color: #fff;
+}
+.cala-admin .ai-consult > :is(svg, .icon):last-child {
+  flex: none;
+  color: var(--accent);
+}
+@keyframes ai-glint {
+  to {
+    transform: translateX(100%);
+  }
+}
+html[data-ai-lite] .cala-admin .ai-consult::after {
+  display: none;
+}
+
+.cala-admin .ai-consent {
+  display: grid;
+  gap: 10px;
+  padding-top: 2px;
+}
+.cala-admin .ai-fresh .ai-consent {
+  animation: ai-rise 0.45s var(--motion-ease) both;
+  animation-delay: var(--delay, 0ms);
+}
+.cala-admin .ai-consent ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--subtle);
+  list-style: none;
+}
+.cala-admin .ai-consent li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+.cala-admin .ai-consent li :is(svg, .icon) {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.cala-admin .ai-consent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cala-admin .ai-consent-actions small {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.cala-admin :is(.ai-consent-yes, .ai-consent-no) {
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.2s var(--motion-ease);
+}
+.cala-admin .ai-consent-yes {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.cala-admin .ai-consent-no {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+.cala-admin :is(.ai-consent-yes, .ai-consent-no):hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.cala-admin :is(.ai-consent-yes, .ai-consent-no):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cala-admin .ai-consent-done {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+@media (max-width: 520px) {
+  .cala-admin :is(.ai-consent-yes, .ai-consent-no) {
+    flex: 1 1 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cala-admin :is(.ai-mark, .ai-mark *, .ai-sheet, .ai-sheet *, .ai-sheet::backdrop) {
+    animation: none !important;
+    transition: none !important;
+  }
+  .cala-admin .ai-mark[data-state="thinking"] .ai-mark-halo {
+    opacity: 0.7;
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* 6. Salud de IA (/cala/equipo/#ia)                                       */
+/* ---------------------------------------------------------------------- */
+
+/* Bar colours checked against their own well (dataviz validator): the
+   chart keeps that well in every theme, so it passes on pacific too. */
+.cala-admin {
+  --ai-well: #fffdf8;
+  --ai-bar: #008b7f;
+  --ai-well-text: #4d5b58;
+}
+:is([data-theme="ink"], [data-theme="pacific"], [data-theme="amapa"]) .cala-admin,
+.cala-admin:is([data-theme="ink"], [data-theme="pacific"], [data-theme="amapa"]) {
+  --ai-well: #142f2f;
+  --ai-bar: #14ab9d;
+  --ai-well-text: #c0b8aa;
+}
+.cala-admin .ai-health-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 0 0 18px;
+  padding: 20px 22px;
+  border-left: 4px solid var(--success);
+}
+.cala-admin .ai-health-hero.warn {
+  border-left-color: var(--warning);
+}
+.cala-admin .ai-health-hero.bad {
+  border-left-color: var(--error);
+}
+.cala-admin .ai-health-hero > div {
+  flex: 1;
+  min-width: 0;
+}
+.cala-admin .ai-health-hero h2 {
+  margin: 0 0 3px;
+  font-size: 18px;
+}
+.cala-admin .ai-health-hero p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.cala-admin .ai-health-tiles .platform-tile {
+  cursor: default;
+}
+.cala-admin .ai-health-tiles .billing-meter {
+  margin-top: 6px;
+}
+.cala-admin .ai-health-facts {
+  margin: 12px 0 0;
+}
+.cala-admin .ai-health-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The 30-day chart: thin bars, 2px gaps, 4px rounded tops on the baseline. */
+.cala-admin .ai-chart {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 2px;
+  height: 150px;
+  padding: 12px 10px 0;
+  border-radius: 12px 12px 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ai-well-text) 40%, transparent);
+  background: var(--ai-well);
+}
+.cala-admin .ai-chart-col {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  outline: none;
+  cursor: default;
+}
+.cala-admin .ai-chart-col > i {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--ai-bar);
+  transition: opacity 0.15s;
+}
+.cala-admin .ai-chart:hover .ai-chart-col > i,
+.cala-admin .ai-chart:focus-within .ai-chart-col > i {
+  opacity: 0.45;
+}
+.cala-admin .ai-chart .ai-chart-col:is(:hover, :focus-visible) > i {
+  opacity: 1;
+}
+.cala-admin .ai-chart-col:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: 4px;
+}
+.cala-admin .ai-chart-col > em {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  min-width: 128px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+  color: var(--text);
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.12s, transform 0.12s;
+}
+.cala-admin .ai-chart-col:first-child > em,
+.cala-admin .ai-chart-col:nth-child(-n + 4) > em {
+  left: 0;
+  transform: translate(0, 4px);
+}
+.cala-admin .ai-chart-col:nth-last-child(-n + 4) > em {
+  left: auto;
+  right: 0;
+  transform: translate(0, 4px);
+}
+.cala-admin .ai-chart-col:is(:hover, :focus-visible) > em {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.cala-admin .ai-chart-col:nth-child(-n + 4):is(:hover, :focus-visible) > em,
+.cala-admin .ai-chart-col:nth-last-child(-n + 4):is(:hover, :focus-visible) > em {
+  transform: none;
+}
+.cala-admin .ai-chart-col > em small {
+  color: var(--muted);
+}
+.cala-admin .ai-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 10px 8px;
+  border-radius: 0 0 12px 12px;
+  background: var(--ai-well);
+  color: var(--ai-well-text);
+  font-size: 11.5px;
+}
+.cala-admin .ai-chart-table-toggle {
+  margin: 10px 0 4px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Test console and settings. */
+.cala-admin .ai-try-result {
+  display: grid;
+  gap: 10px;
+}
+.cala-admin .ai-try-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.cala-admin .ai-settings fieldset {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.cala-admin .ai-settings select {
+  width: 100%;
+}
+.cala-admin .ai-settings .button {
+  justify-self: start;
+}
+
+/* Log: one line per event, codes only. */
+.cala-admin .ai-logs {
+  margin-top: 18px;
+}
+.cala-admin .ai-logs .platform-filters {
+  margin-bottom: 10px;
+}
+.cala-admin .ai-log-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cala-admin .ai-log-list li {
+  display: grid;
+  grid-template-columns: 118px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.cala-admin .ai-log-list time {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cala-admin .ai-log-list span :is(strong, small) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.cala-admin .ai-log-list small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .cala-admin .ai-health-hero {
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 16px;
+  }
+  .cala-admin .ai-health-hero > .button {
+    width: 100%;
+    min-height: 44px;
+  }
+  .cala-admin .ai-chart {
+    height: 120px;
+    padding: 10px 6px 0;
+    gap: 1px;
+  }
+  .cala-admin .ai-log-list li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .cala-admin .ai-log-list li > span {
+    grid-column: 1 / -1;
+  }
+  .cala-admin .ai-settings .button {
+    justify-self: stretch;
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cala-admin :is(.ai-chart-col > i, .ai-chart-col > em) {
+    transition: none;
+  }
+}
+@media (max-width: 620px) {
+  .cala-admin .ai-health-tiles .platform-tile:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Conocimiento del consultor */
+.cala-admin .ai-learn {
+  display: grid;
+  gap: 14px;
+}
+.cala-admin .ai-learn-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.cala-admin .ai-learn-stats strong {
+  color: var(--text);
+  font-size: 1rem;
+}
+.cala-admin .ai-learn-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+}
+.cala-admin .ai-learn-controls .field {
+  margin: 0;
+}
+.cala-admin .ai-learn-sub {
+  margin: 6px 0 0;
+  font-size: 1rem;
+}
+.cala-admin :is(.ai-tip-list, .ai-source-list) {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cala-admin :is(.ai-tip-list, .ai-source-list) > li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.cala-admin .ai-tip-list > li[data-status="retired"],
+.cala-admin .ai-source-list > li[data-active="false"] {
+  opacity: 0.62;
+}
+.cala-admin .ai-tip-list > li > div,
+.cala-admin .ai-source-list > li > span:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.cala-admin .ai-tip-list p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.cala-admin :is(.ai-tip-meta, .ai-source-list small) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+.cala-admin .ai-tip-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cala-admin .ai-source-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(110px, 0.6fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.cala-admin .ai-source-form .field {
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .cala-admin :is(.ai-tip-list, .ai-source-list) > li {
+    flex-direction: column;
+  }
+  .cala-admin .ai-source-form {
+    grid-template-columns: 1fr;
+  }
+}

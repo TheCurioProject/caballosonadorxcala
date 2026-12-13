@@ -1,9 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Modal, Form, Badge } from "@/cala/components/ui/primitives";
 import { useWorkspace } from "@/cala/features/workspace/context";
 import { dayDistance, unitOccupancy } from "@/cala/domain/calendar/layout";
-import type { Reservation } from "@/cala/domain/model";
+import type { InventoryBlock, Reservation } from "@/cala/domain/model";
+import { connector } from "@/cala/features/integrations/connectors";
 import { money, shortDate } from "@/cala/lib/format";
 import { guestName, ReservationForm } from "./components";
 export type CalendarRange = {
@@ -167,6 +168,14 @@ export function CalendarBlockInfo({
       ) : (
         <>
           <h3>{data.units.find((u) => u.id === block.unitId)?.name}</h3>
+          {block.otaImport && can("guest.pii.read") ? (
+            <OtaGuestName
+              block={block}
+              editable={block.active && (can("inventory.write") || can("reservation.write"))}
+            />
+          ) : (
+            block.otaGuestName && <p><strong data-no-translate>{block.otaGuestName}</strong></p>
+          )}
           <p>{block.reason}</p>
           <p>
             {shortDate(block.arrival)} — {shortDate(block.departure)}. El último
@@ -220,6 +229,109 @@ export function CalendarBlockInfo({
         </>
       )}
     </Modal>
+  );
+}
+
+const nameSource: Record<NonNullable<InventoryBlock["otaGuestSource"]>, string> = {
+  manual: "Escrito por tu equipo.",
+  calendar: "Del calendario del canal.",
+  mail: "De los correos del canal (mismo código de reserva).",
+};
+
+/** Guest of an imported OTA stay: shown with its origin and editable by hand. */
+function OtaGuestName({ block, editable }: { block: InventoryBlock; editable: boolean }) {
+  const { refresh } = useWorkspace();
+  const fieldId = useId();
+  const [editing, setEditing] = useState(false),
+    [value, setValue] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const save = async (name: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await connector("calendar.guest", { propertyId: block.propertyId, blockId: block.id, name });
+      await refresh();
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo guardar el nombre.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (editing)
+    return (
+      <form
+        className="ota-guest"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy) void save(value);
+        }}
+      >
+        <label className="field">
+          <span id={fieldId}>Nombre del huésped</span>
+          <input
+            aria-labelledby={fieldId}
+            value={value}
+            maxLength={120}
+            autoComplete="off"
+            autoFocus
+            disabled={busy}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </label>
+        {error && (
+          <p className="notice error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <button className="button primary" type="submit" disabled={busy || !value.trim()}>
+            Guardar nombre
+          </button>
+          {block.otaGuestSource === "manual" && (
+            <button className="button secondary" type="button" disabled={busy} onClick={() => void save("")}>
+              Quitar mi nombre
+            </button>
+          )}
+          <button className="button secondary" type="button" disabled={busy} onClick={() => setEditing(false)}>
+            Cancelar
+          </button>
+        </div>
+      </form>
+    );
+  return (
+    <div className="ota-guest">
+      {block.otaGuestName ? (
+        <p>
+          <strong data-no-translate>{block.otaGuestName}</strong>
+          {block.otaGuestSource && (
+            <>
+              <br />
+              <small className="muted">{nameSource[block.otaGuestSource]}</small>
+            </>
+          )}
+        </p>
+      ) : (
+        <p className="muted">
+          El canal no envía el nombre del huésped. Llegará solo con el correo de confirmación del
+          canal, o puedes escribirlo tú.
+        </p>
+      )}
+      {editable && (
+        <button
+          className="button secondary"
+          type="button"
+          onClick={() => {
+            setValue(block.otaGuestName ?? "");
+            setError("");
+            setEditing(true);
+          }}
+        >
+          {block.otaGuestName ? "Cambiar nombre" : "Escribir nombre del huésped"}
+        </button>
+      )}
+    </div>
   );
 }
 

@@ -49,7 +49,8 @@ export function assertLocalRequest(request: Request) {
 export function assertOrigin(request: Request) {
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
-  if (!origin || new URL(origin).host !== host)
+  // "null" and malformed origins are not addresses.
+  if (!origin || !host || !URL.canParse(origin) || new URL(origin).host !== host)
     throw new DomainError(
       "CSRF",
       "La solicitud no procede de este sitio.",

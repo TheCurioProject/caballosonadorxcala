@@ -32,6 +32,8 @@ import {
   haptic,
   isWeekend,
   monthDays,
+  otaCalendarLabel,
+  otaCalendarTone,
   useCoarsePointer,
   useStoredChoice,
   weekday,
@@ -900,41 +902,59 @@ export function MultiCalendar({
                       selDates &&
                       day >= selDates.arrival &&
                       day < selDates.departure;
+                    const otaLabel = otaCalendarLabel(c.block);
+                    let labelEnd = i;
+                    if (otaLabel && (i === 0 || cell(u.id, days[i - 1]).block?.id !== c.block?.id)) {
+                      while (labelEnd < days.length && cell(u.id, days[labelEnd]).block?.id === c.block?.id) {
+                        labelEnd++;
+                      }
+                    }
                     return (
-                      <button
-                        key={day}
-                        type="button"
-                        tabIndex={-1}
-                        data-mc-cell
-                        className={`mc-cell${day.endsWith("-01") ? " is-month-start" : ""}${day === data.today ? " is-today" : ""}${c.related && !c.reserved ? " is-related" : ""}${isWeekend(day) ? " is-weekend" : ""}${day < data.today ? " is-past" : ""}${c.block ? " is-blocked" : ""}${busy ? " is-busy" : ""}${inSelection ? " is-selected" : ""}${pressing === `cell:${u.id}:${day}` ? " is-pressing" : ""}`}
-                        style={{ gridColumn: i + 1, gridRow: 1 }}
-                        aria-disabled={busy || (!c.block && !writable)}
-                        aria-label={`${c.block ? "Bloqueada" : busy ? "Ocupada" : "Libre"} · ${u.name} · ${day}`}
-                        title={
-                          c.block?.reason ??
-                          (c.related
-                            ? "Ocupada por una reserva del espacio relacionado"
-                            : undefined)
-                        }
-                        onClick={(e) => {
-                          // Pointer taps are handled by the gesture engine;
-                          // this path is for keyboard activation only.
-                          if (e.detail !== 0) return;
-                          if (c.block) onBlock(c.block.id);
-                          else if (!busy && writable)
-                            onRange({
-                              unitId: u.id,
-                              arrival: day,
-                              departure: addDays(day, 1),
-                            });
-                        }}
-                      >
-                        {c.block || c.related ? (
-                          <Icon name="lock" size={12} />
-                        ) : c.reserved ? null : (
-                          <span className="mc-plus">+</span>
+                      <Fragment key={day}>
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          data-mc-cell
+                          className={`mc-cell${day.endsWith("-01") ? " is-month-start" : ""}${day === data.today ? " is-today" : ""}${c.related && !c.reserved ? " is-related" : ""}${isWeekend(day) ? " is-weekend" : ""}${day < data.today ? " is-past" : ""}${c.block ? " is-blocked" : ""}${busy ? " is-busy" : ""}${inSelection ? " is-selected" : ""}${pressing === `cell:${u.id}:${day}` ? " is-pressing" : ""}`}
+                          style={{ gridColumn: i + 1, gridRow: 1 }}
+                          aria-disabled={busy || (!c.block && !writable)}
+                          aria-label={`${c.block ? "Bloqueada" : busy ? "Ocupada" : "Libre"} · ${u.name} · ${day}${otaLabel ? ` · ${otaLabel}` : ""}`}
+                          title={
+                            (c.block && [c.block.otaGuestName, c.block.reason].filter(Boolean).join(" · ")) ??
+                            (c.related
+                              ? "Ocupada por una reserva del espacio relacionado"
+                              : undefined)
+                          }
+                          onClick={(e) => {
+                            // Pointer taps are handled by the gesture engine;
+                            // this path is for keyboard activation only.
+                            if (e.detail !== 0) return;
+                            if (c.block) onBlock(c.block.id);
+                            else if (!busy && writable)
+                              onRange({
+                                unitId: u.id,
+                                arrival: day,
+                                departure: addDays(day, 1),
+                              });
+                          }}
+                        >
+                          {c.block || c.related ? (
+                            !otaLabel && <Icon name="lock" size={12} />
+                          ) : c.reserved ? null : (
+                            <span className="mc-plus">+</span>
+                          )}
+                        </button>
+                        {labelEnd > i && (
+                          <span
+                            className="ota-calendar-label ota-channel mc-ota-label"
+                            style={{ ...otaCalendarTone(c.block), gridColumn: `${i + 1} / ${labelEnd + 1}`, gridRow: 1 }}
+                            data-no-translate
+                            aria-hidden="true"
+                          >
+                            {otaLabel}
+                          </span>
                         )}
-                      </button>
+                      </Fragment>
                     );
                   })}
                   {selecting?.unitId === u.id && selDates && (

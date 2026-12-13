@@ -426,6 +426,8 @@ export interface Database {
           send_time?: string;
           buttons?: Json;
           document_ids?: string[];
+          /** Added by 20261212000000_template_translations. */
+          translation_of?: string | null;
         };
         Insert: Partial<
           Database["public"]["Tables"]["message_templates"]["Row"]

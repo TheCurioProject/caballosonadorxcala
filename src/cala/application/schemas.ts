@@ -135,6 +135,8 @@ export const commandSchema = z.discriminatedUnion("type", [
       .max(3)
       .optional(),
     documentIds: z.array(z.string().uuid()).max(5).optional(),
+    /** Saves this template as the automatic translation of another one. */
+    translationOf: z.string().uuid().optional(),
   }),
   z.object({ type: z.literal("template.delete"), ...base, id, version }),
   z.object({ type: z.literal("ical.rotate"), ...base, unitId: id }),

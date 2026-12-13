@@ -4,7 +4,7 @@
    loaders, boot splash, top tide bar, status pill and the pressed
    button state. Components: src/cala/components/ui/cala-loader.tsx
    and loading-layer.tsx. Colors come from the theme tokens, so every
-   CALA theme (shell, sand, ink, pacific…) is covered.
+   CALA theme (shell, sand, ink, pacific, amapa…) is covered.
    ============================================================ */
 
 /* ---------- 1. The mark ----------
