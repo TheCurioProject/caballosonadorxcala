@@ -119,6 +119,11 @@ export const catalog5: Record<string, string> = {
   "Porcentaje": "Percentage",
   "Monto fijo (MXN)": "Fixed amount (MXN)",
   "Precio final fijo (MXN)": "Fixed final price (MXN)",
+  "Precio fijo por noche (MXN)": "Fixed price per night (MXN)",
+  "Precio por habitación por noche (MXN)": "Price per room per night (MXN)",
+  "por habitación por noche": "per room per night",
+  "Cada habitación cuesta este importe por noche, sea cual sea su tarifa. Los extras (comida, tours) mantienen su precio. Ejemplo: 2 habitaciones por 3 noches con un precio de $1,000 MXN por noche pagan $6,000 MXN de alojamiento. Si el alojamiento ya cuesta menos, el cupón no se aplica.":
+    "Each room costs this amount per night, whatever its rate. Extras (food, tours) keep their price. Example: 2 rooms for 3 nights at $1,000 MXN per night pay $6,000 MXN for the stay. If the stay already costs less, the coupon does not apply.",
   "Precio final (MXN)": "Final price (MXN)",
   "precio final de la reserva": "booking final price",
   "La reserva costará exactamente este importe, sea cual sea su precio. Ejemplo: una reserva de $12,500 MXN con un precio final de $50 MXN se paga en $50 MXN. Si la reserva ya cuesta menos, el cupón no se aplica.":

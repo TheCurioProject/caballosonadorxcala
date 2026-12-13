@@ -32,7 +32,16 @@ export async function POST(req: Request) {
     const total = Number(body?.total);
     if (typeof body?.code !== 'string' || !Number.isFinite(total) || total <= 0 || total > 100_000_000) return reject('INVALID', 400);
     if (!(await couponsReady())) return reject('UNAVAILABLE', 503);
-    const { coupon, discountMinor } = await usableCoupon(body.code, Math.round(total * 100));
+    // Stay, nights and rooms only matter to per-night coupons; checkout recomputes them.
+    const lodging = Number(body?.lodging);
+    const nights = Number(body?.nights);
+    const rooms = Number(body?.rooms);
+    const { coupon, discountMinor } = await usableCoupon(body.code, {
+      totalMinor: Math.round(total * 100),
+      lodgingMinor: Number.isFinite(lodging) && lodging > 0 ? Math.round(Math.min(lodging, total) * 100) : 0,
+      nights: Number.isInteger(nights) && nights > 0 && nights <= 366 ? nights : 0,
+      rooms: Number.isInteger(rooms) && rooms > 0 && rooms <= 12 ? rooms : 0,
+    });
     return NextResponse.json({
       valid: true,
       code: coupon.code,

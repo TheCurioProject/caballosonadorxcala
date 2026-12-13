@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence, useMotionValue, useTransform, useDragControls } from 'framer-motion';
 import { X, CalendarDays, ArrowRight, Check, ChefHat, CreditCard, User, Map, Utensils, Minus, Plus, ChevronDown, ChevronUp, BedDouble, Tag } from 'lucide-react';
-import { couponMessage, couponRuleLabel, discountFor, type CouponRule } from '@/lib/coupons';
+import { couponMessage, couponRuleLabel, discountFor, isFinalPrice, type CouponRule } from '@/lib/coupons';
 import { ActionLoadingScreen } from '../ui/ActionLoadingScreen';
 import { DayPicker, DateRange } from 'react-day-picker';
 import dynamic from 'next/dynamic';
@@ -823,19 +823,25 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
 
   // Coupon typed by the guest (created in CALA → Cupones). The server
   // validates it again at checkout and Stripe applies the discount.
-  const couponDiscount = coupon ? discountFor(coupon, Math.round(grandTotal * 100)) / 100 : 0;
+  const couponOrder = {
+    totalMinor: Math.round(grandTotal * 100),
+    lodgingMinor: Math.round(accommodationTotal * 100),
+    nights,
+    rooms: Math.max(1, bookingRooms.length),
+  };
+  const couponDiscount = coupon ? discountFor(coupon, couponOrder) / 100 : 0;
   const payableTotal = Math.max(0, grandTotal - couponDiscount);
   // A coupon with a minimum order stops applying if the guest removes extras below it.
   useEffect(() => {
     if (coupon && grandTotal < coupon.minTotal) {
       setCoupon(null);
       setCouponError(couponMessage('MIN_TOTAL', isEn ? 'en' : 'es', coupon.minTotal));
-    } else if (coupon?.type === 'final' && grandTotal <= coupon.value) {
+    } else if (coupon && stayReady && isFinalPrice(coupon.type) && couponDiscount <= 0) {
       // A final price only applies while the booking costs more than it.
       setCoupon(null);
       setCouponError(couponMessage('NO_SAVING', isEn ? 'en' : 'es'));
     }
-  }, [coupon, grandTotal, isEn]);
+  }, [coupon, couponDiscount, grandTotal, stayReady, isEn]);
   const applyCoupon = async () => {
     const code = couponInput.trim();
     if (!code || couponBusy) return;
@@ -845,7 +851,7 @@ export const PremiumBookingModal = ({ isOpen, onClose, initialLodgingId }: {
       const res = await fetch('/api/coupons/validate/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, total: grandTotal, lang: currentLangCode }),
+        body: JSON.stringify({ code, total: grandTotal, lodging: accommodationTotal, nights, rooms: couponOrder.rooms, lang: currentLangCode }),
       });
       const data = await res.json().catch(() => ({}));
       if (!data.valid) throw new Error(data.error || couponMessage('UNAVAILABLE', currentLangCode === 'en' ? 'en' : 'es'));

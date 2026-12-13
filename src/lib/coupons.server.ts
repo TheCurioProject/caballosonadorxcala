@@ -2,7 +2,7 @@ import prisma from '@/lib/prisma';
 import { z } from 'zod';
 import { stripe } from '@/lib/stripe';
 import { HOLD_MILLISECONDS, hotelToday } from '@/lib/bookingPolicy';
-import { discountFor, type CouponRule, type CouponType } from '@/lib/coupons';
+import { discountFor, isFinalPrice, type CouponOrder, type CouponRule, type CouponType } from '@/lib/coupons';
 
 /** A website coupon as managed in CALA → Cupones. */
 export interface SiteCoupon extends CouponRule {
@@ -72,7 +72,7 @@ export const couponInput = z.object({
   id: z.number().int().positive().optional(),
   code: z.string().transform(normalizeCode).pipe(z.string().regex(/^[A-Z0-9][A-Z0-9_-]{2,31}$/)),
   description: z.string().trim().max(300).nullable().optional(),
-  type: z.enum(['percent', 'fixed', 'final']),
+  type: z.enum(['percent', 'fixed', 'final', 'final_night']),
   value: z.number().positive().max(1_000_000),
   minTotal: z.number().min(0).max(10_000_000).default(0),
   validFrom: date.optional(),
@@ -81,7 +81,7 @@ export const couponInput = z.object({
   isActive: z.boolean(),
 }).refine(c => c.type !== 'percent' || c.value <= 100, { path: ['value'] })
   // Stripe cannot charge less than $10 MXN.
-  .refine(c => c.type !== 'final' || c.value >= 10, { path: ['value'] })
+  .refine(c => !isFinalPrice(c.type) || c.value >= 10, { path: ['value'] })
   .refine(c => !c.validFrom || !c.validUntil || c.validUntil >= c.validFrom, { path: ['validUntil'] });
 export type CouponInput = z.infer<typeof couponInput>;
 
@@ -128,24 +128,25 @@ export async function deleteCoupon(id: number) {
 }
 
 /**
- * The coupon behind a code if the guest may use it now for an order of
- * `totalMinor` cents; otherwise throws CouponError with the reason.
+ * The coupon behind a code if the guest may use it now for this order (or an
+ * order of that many cents); otherwise throws CouponError with the reason.
  */
-export async function usableCoupon(rawCode: unknown, totalMinor: number, database: Pick<typeof prisma, '$queryRaw'> = prisma) {
+export async function usableCoupon(rawCode: unknown, order: number | CouponOrder, database: Pick<typeof prisma, '$queryRaw'> = prisma) {
   const code = normalizeCode(rawCode);
   if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code)) throw new CouponError('INVALID');
   const coupon = (await selectCoupons({ code }, database))[0];
   if (!coupon) throw new CouponError('INVALID');
   if (!coupon.isActive) throw new CouponError('INACTIVE');
+  const totalMinor = typeof order === 'number' ? order : order.totalMinor;
   const today = hotelToday();
   if (coupon.validFrom && today < coupon.validFrom) throw new CouponError('NOT_STARTED');
   if (coupon.validUntil && today > coupon.validUntil) throw new CouponError('EXPIRED');
   if (coupon.maxRedemptions != null && coupon.used + coupon.pending >= coupon.maxRedemptions) throw new CouponError('EXHAUSTED');
   if (totalMinor < Math.round(coupon.minTotal * 100)) throw new CouponError('MIN_TOTAL', coupon.minTotal);
-  const discountMinor = discountFor(coupon, totalMinor);
+  const discountMinor = discountFor(coupon, order);
   const payable = totalMinor - discountMinor;
-  // A final price at or above the order total saves nothing.
-  if (coupon.type === 'final' && discountMinor <= 0) throw new CouponError('NO_SAVING');
+  // A final price at or above what it replaces saves nothing.
+  if (isFinalPrice(coupon.type) && discountMinor <= 0) throw new CouponError('NO_SAVING');
   // Stripe cannot charge less than $10 MXN (a fully discounted stay is fine).
   if (discountMinor <= 0 || (payable > 0 && payable < 1000)) throw new CouponError('TOO_SMALL');
   return { coupon, discountMinor };
@@ -158,7 +159,7 @@ export async function usableCoupon(rawCode: unknown, totalMinor: number, databas
  * `discountMinor`.
  */
 export async function stripeCouponFor(coupon: SiteCoupon, discountMinor?: number): Promise<string> {
-  if (coupon.type === 'final') {
+  if (isFinalPrice(coupon.type)) {
     if (!discountMinor || discountMinor <= 0) throw new CouponError('NO_SAVING');
     const once = await stripe.coupons.create({
       name: coupon.code.slice(0, 40),
@@ -167,7 +168,7 @@ export async function stripeCouponFor(coupon: SiteCoupon, discountMinor?: number
       currency: 'mxn',
       max_redemptions: 1,
       redeem_by: Math.floor(Date.now() / 1000) + 2 * 24 * 3600,
-      metadata: { source: 'cala', couponId: String(coupon.id), code: coupon.code, type: 'final' },
+      metadata: { source: 'cala', couponId: String(coupon.id), code: coupon.code, type: coupon.type },
     });
     return once.id;
   }

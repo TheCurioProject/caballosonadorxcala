@@ -173,11 +173,18 @@ export async function POST(req: Request) {
       // Validated here against the server total; Stripe applies the discount.
       const couponCode = typeof body.couponCode === 'string' && body.couponCode.trim() ? body.couponCode : null;
       const orderMinor = Math.round(serverGrandTotal * 100);
+      // Order as a per-night coupon sees it: stay only, nights and rooms.
+      const couponOrder = {
+        totalMinor: orderMinor,
+        lodgingMinor: Math.round(verifiedAccommodationTotal * 100),
+        nights: Math.round((checkOutDate.getTime() - checkInDate.getTime()) / 86400000),
+        rooms: Math.max(1, selections.length),
+      };
       let applied: { coupon: SiteCoupon; discountMinor: number } | null = null;
       if (couponCode) {
         try {
           if (!(await couponsReady())) throw new CouponError('INVALID');
-          applied = await usableCoupon(couponCode, orderMinor);
+          applied = await usableCoupon(couponCode, couponOrder);
         } catch (error) {
           if (error instanceof CouponError) return NextResponse.json({ error: couponMessage(error.reason, lang, error.detail), coupon: error.reason }, { status: 400 });
           throw error;
@@ -200,7 +207,7 @@ export async function POST(req: Request) {
           if(Number(quoted[0]?.total)/100!==verifiedAccommodationTotal)throw new Error('PRICE_CHANGED');
         }
         // Checkouts are serialized by the lock above, so a coupon cannot exceed its limit of uses.
-        if (applied) applied = await usableCoupon(applied.coupon.code, orderMinor, tx);
+        if (applied) applied = await usableCoupon(applied.coupon.code, couponOrder, tx);
         // Check for overlapping bookings or blocks (inside transaction for atomicity)
         const overlappingBookings = selection ? [] : await tx.booking.findMany({
           where: {

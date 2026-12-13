@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Edit2, Trash2, X, Tag, Copy, Check, Shuffle, Percent, Banknote, AlertTriangle, BadgeDollarSign } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Tag, Copy, Check, Shuffle, Percent, Banknote, AlertTriangle, BadgeDollarSign, BedDouble } from 'lucide-react';
 import { CalaSpinner as Loader2 } from '@/cala/components/ui/cala-loader';
 import { AdminConfirmModal } from '@/components/admin/AdminConfirmModal';
 import { AdminToast } from '@/components/admin/AdminToast';
 import { SiteModulePortal } from '@/components/admin/SiteModulePortal';
-import type { CouponType } from '@/lib/coupons';
+import { isFinalPrice, type CouponType } from '@/lib/coupons';
 
 interface Coupon {
   id: number;
@@ -62,7 +62,7 @@ function statusOf(c: Coupon): Status {
 }
 const discountLabel = (c: Pick<Coupon, 'type' | 'value'>) => (c.type === 'percent' ? `${c.value}%` : money(c.value));
 /** Text next to the big number of the card. */
-const discountSuffix = (c: Pick<Coupon, 'type'>) => (c.type === 'final' ? 'precio final de la reserva' : 'de descuento');
+const discountSuffix = (c: Pick<Coupon, 'type'>) => (c.type === 'final' ? 'precio final de la reserva' : c.type === 'final_night' ? 'por habitación por noche' : 'de descuento');
 function validity(c: Coupon) {
   if (c.validFrom && c.validUntil) return `${day(c.validFrom)} – ${day(c.validUntil)}`;
   if (c.validFrom) return `Desde ${day(c.validFrom)}`;
@@ -133,7 +133,7 @@ export default function CouponsAdmin() {
     const value = Number(draft.value);
     if (!draft.code.trim()) return setFormError('Escribe el código del cupón.');
     if (!Number.isFinite(value) || value <= 0 || (draft.type === 'percent' && value > 100)) return setFormError('Escribe un descuento válido (el porcentaje va de 1 a 100).');
-    if (draft.type === 'final' && value < 10) return setFormError('El precio final debe ser de al menos $10 MXN (es el mínimo que Stripe puede cobrar).');
+    if (isFinalPrice(draft.type) && value < 10) return setFormError('El precio final debe ser de al menos $10 MXN (es el mínimo que Stripe puede cobrar).');
     if (draft.maxRedemptions && (!Number.isInteger(Number(draft.maxRedemptions)) || Number(draft.maxRedemptions) < 1)) return setFormError('El límite de usos debe ser un número entero.');
     setSaving(true);
     setFormError('');
@@ -337,8 +337,8 @@ export default function CouponsAdmin() {
 
                   <div>
                     <span className={label}>Tipo de descuento</span>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {([['percent', 'Porcentaje', Percent], ['fixed', 'Monto fijo (MXN)', Banknote], ['final', 'Precio final fijo (MXN)', BadgeDollarSign]] as const).map(([type, text, Icon]) => (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {([['percent', 'Porcentaje', Percent], ['fixed', 'Monto fijo (MXN)', Banknote], ['final', 'Precio final fijo (MXN)', BadgeDollarSign], ['final_night', 'Precio fijo por noche (MXN)', BedDouble]] as const).map(([type, text, Icon]) => (
                         <button
                           key={type}
                           type="button"
@@ -354,12 +354,15 @@ export default function CouponsAdmin() {
                     {draft.type === 'final' && (
                       <p className="text-xs text-gray-500 mt-2">La reserva costará exactamente este importe, sea cual sea su precio. Ejemplo: una reserva de $12,500 MXN con un precio final de $50 MXN se paga en $50 MXN. Si la reserva ya cuesta menos, el cupón no se aplica.</p>
                     )}
+                    {draft.type === 'final_night' && (
+                      <p className="text-xs text-gray-500 mt-2">Cada habitación cuesta este importe por noche, sea cual sea su tarifa. Los extras (comida, tours) mantienen su precio. Ejemplo: 2 habitaciones por 3 noches con un precio de $1,000 MXN por noche pagan $6,000 MXN de alojamiento. Si el alojamiento ya cuesta menos, el cupón no se aplica.</p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className={label} htmlFor="coupon-value">{draft.type === 'percent' ? 'Descuento (%)' : draft.type === 'final' ? 'Precio final (MXN)' : 'Descuento (MXN)'}</label>
-                      <input id="coupon-value" type="number" inputMode="decimal" min={draft.type === 'final' ? 10 : 0} max={draft.type === 'percent' ? 100 : undefined} step="any" value={draft.value} onChange={e => set('value', e.target.value)} className={field} placeholder={draft.type === 'percent' ? '10' : draft.type === 'final' ? '50' : '500'} />
+                      <label className={label} htmlFor="coupon-value">{draft.type === 'percent' ? 'Descuento (%)' : draft.type === 'final' ? 'Precio final (MXN)' : draft.type === 'final_night' ? 'Precio por habitación por noche (MXN)' : 'Descuento (MXN)'}</label>
+                      <input id="coupon-value" type="number" inputMode="decimal" min={isFinalPrice(draft.type) ? 10 : 0} max={draft.type === 'percent' ? 100 : undefined} step="any" value={draft.value} onChange={e => set('value', e.target.value)} className={field} placeholder={draft.type === 'percent' ? '10' : draft.type === 'final' ? '50' : draft.type === 'final_night' ? '1000' : '500'} />
                     </div>
                     <div>
                       <label className={label} htmlFor="coupon-min">Compra mínima (MXN) <span className="text-gray-400 font-normal">(opcional)</span></label>

@@ -659,12 +659,12 @@ export const guide: GuideTopic[] = [
     es: {
       title: "Cupones",
       summary: "Códigos de descuento que los huéspedes escriben al reservar en la web y que Stripe aplica al pago.",
-      steps: ["Crea un cupón con porcentaje o monto fijo, vigencia y límite de usos.", "Compártelo: el huésped lo escribe en el resumen de su reserva."],
+      steps: ["Crea un cupón con porcentaje, monto fijo, precio final o precio fijo por habitación por noche, vigencia y límite de usos.", "Compártelo: el huésped lo escribe en el resumen de su reserva."],
     },
     en: {
       title: "Coupons",
       summary: "Discount codes guests enter when booking on the website and Stripe applies to the payment.",
-      steps: ["Create a coupon with a percentage or fixed amount, validity and usage limit.", "Share it: the guest enters it in the booking summary."],
+      steps: ["Create a coupon with a percentage, a fixed amount, a final price or a fixed price per room per night, plus validity and usage limit.", "Share it: the guest enters it in the booking summary."],
     },
   },
   {
