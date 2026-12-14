@@ -107,7 +107,7 @@ const movable = (r: Reservation) =>
  * Multi-unit planner. One gesture engine for every pointer:
  *  - finger: swipe pans the days (native scroll), press-and-hold then drag
  *    selects a range, press-and-hold a stay then drag moves it;
- *  - mouse: click-drag selects, drag a stay moves it, wheel/scrollbar pans.
+ *  - mouse: click-drag selects, drag a stay moves it, wheel (over the grid)/scrollbar pans.
  *
  * Scrolling is continuous: reaching the end of a month keeps going into the
  * next one (and back into the previous one), so stays that cross a month are
@@ -466,6 +466,26 @@ export function MultiCalendar({
     };
     el.addEventListener("touchmove", block, { passive: false });
     return () => el.removeEventListener("touchmove", block);
+  }, []);
+
+  // With the pointer over the calendar, the mouse wheel pans the days instead
+  // of scrolling the page; outside the calendar the page scrolls as usual.
+  // Horizontal trackpad swipes and shift+wheel keep their native behaviour,
+  // and ctrl/⌘+wheel (zoom) is left alone.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (el.scrollWidth <= el.clientWidth) return;
+      const unit =
+        e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientWidth : 1;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY * unit;
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
   }, []);
 
   // Land on today (or the 1st) whenever the month changes. Waits until the
