@@ -23,11 +23,10 @@ export interface OtaCalendarEvent {
   /**
    * "reservation": a real booking, must close the dates in CALA.
    * "unavailable": the OTA only says "not bookable here" (Airbnb's
-   * "Airbnb (Not available)"): manual blocks, booking-window / notice rules,
-   * linked listings or dates another channel manager closed. It is NOT a
-   * booking and must never block CALA: on a whole-house listing those marks
-   * mirror the nights when any room is taken, so importing them closes every
-   * room of the house.
+   * "Airbnb (Not available)"): nights the host closed (often sold elsewhere),
+   * booking-window / notice rules, linked listings or dates CALA sent. It is
+   * not a booking: the database decides which ones close the unit
+   * (pms_service_calendar_apply), never on a house that has rooms.
    */
   kind: "reservation" | "unavailable";
   /**
@@ -52,7 +51,7 @@ export function confirmedBooking(uid: string, summary: string, description: stri
   return airbnb && /reservation url|\/hosting\/reservations\//i.test(description);
 }
 
-/** Events that must close dates in CALA. */
+/** Real bookings, without the availability marks. */
 export const bookedEvents = (events: OtaCalendarEvent[]) => events.filter((e) => e.kind === "reservation");
 
 const hostProviders: [RegExp, CalendarProvider][] = [
@@ -156,10 +155,24 @@ export function normalizeCalendarUrl(raw: string) {
   return raw.trim().replace(/^webcal:\/\//i, "https://");
 }
 
-/** Downloads an iCal feed with redirects re-validated, a timeout and a size cap. */
+/** Failures of the moment on the channel's side; anything else fails again. */
+const passing = new Set([500, 502, 503, 504]);
+
+/**
+ * Downloads an iCal feed with redirects re-validated, a timeout and a size cap.
+ * A passing failure is tried once more within the same 15 seconds.
+ */
 export async function fetchCalendar(raw: string): Promise<string> {
-  let target = calendarUrl(normalizeCalendarUrl(raw));
   const signal = AbortSignal.timeout(15000);
+  const first = await readCalendar(raw, signal, true);
+  if (first !== null) return first;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  return (await readCalendar(raw, signal, false))!;
+}
+
+/** The calendar, or null when the failure is worth another try. */
+async function readCalendar(raw: string, signal: AbortSignal, again: boolean): Promise<string | null> {
+  let target = calendarUrl(normalizeCalendarUrl(raw));
   try {
     for (let hop = 0; hop < 4; hop++) {
       const response = await download(target, signal);
@@ -172,6 +185,7 @@ export async function fetchCalendar(raw: string): Promise<string> {
       }
       if (!response.ok || response.status === 206) {
         await response.body?.cancel();
+        if (again && passing.has(response.status)) return null;
         if ([401, 403, 404, 410].includes(response.status))
           fail("CALENDAR_NOT_FOUND", "La OTA respondió que el enlace no existe o ya no es válido. Copia de nuevo el enlace de exportación.");
         fail("CALENDAR_UNREACHABLE", `El servidor del calendario respondió con un error (${response.status}). Inténtalo en unos minutos.`);
@@ -196,6 +210,7 @@ export async function fetchCalendar(raw: string): Promise<string> {
   } catch (error) {
     if (error instanceof DomainError) throw error;
     if (signal.aborted) fail("CALENDAR_TIMEOUT", "El calendario tardó más de 15 segundos en responder. Inténtalo de nuevo.");
+    if (again) return null;
     fail("CALENDAR_UNREACHABLE", "No pudimos leer el calendario desde su servidor.");
   }
   fail("CALENDAR_UNREACHABLE", "El calendario redirige demasiadas veces.");
@@ -255,7 +270,7 @@ export function bookingCode(uid: string, summary: string, description: string) {
 /** Reads a complete OTA snapshot before allowing any existing blocks to be released. */
 export function parseOtaCalendar(text: string): OtaCalendarEvent[] {
   const events: OtaCalendarEvent[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   const components: string[] = [];
   let closed = false;
   let version = false;
@@ -306,8 +321,11 @@ export function parseOtaCalendar(text: string): OtaCalendarEvent[] {
       if (!isDate(departure) || (Date.parse(departure) - Date.parse(arrival)) / 86400000 > 730)
         return unsupported();
       const key = uid || `${arrival}:${departure}`;
+      const content = [arrival, departure, prop("STATUS").toUpperCase(), prop("SUMMARY")].join("|");
+      // The same event twice is harmless; one UID with two contents is not.
+      if (seen.get(key) === content) continue;
       if (seen.has(key) || key.length > 300 || /[\x00-\x1f\x7f]/.test(key)) return unsupported();
-      seen.add(key);
+      seen.set(key, content);
       const summary = icalText(prop("SUMMARY")).slice(0, 120);
       const kind = eventKind(uid, summary, prop("DESCRIPTION"));
       const booked = kind === "reservation" && prop("STATUS").toUpperCase() !== "CANCELLED";

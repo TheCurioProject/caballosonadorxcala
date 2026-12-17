@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdminClient } from "@/cala/infrastructure/supabase/admin";
 import { DomainError } from "@/cala/domain/shared/errors";
-import { bookedEvents, fetchCalendar, parseOtaCalendar } from "./ical-feed";
+import { fetchCalendar, parseOtaCalendar } from "./ical-feed";
 import { serviceRpc } from "@/lib/cala/service-rpc";
 
 export interface SyncResult {
@@ -13,10 +13,14 @@ export interface SyncResult {
   created?: number;
   updated?: number;
   released?: number;
-  /** OTA availability marks ("Airbnb (Not available)") that were not imported. */
+  /** OTA availability marks ("Airbnb (Not available)") that closed dates in CALA. */
+  closed?: number;
+  /** The marks that did not: houses with rooms, rules a year ahead or turned off. */
   ignored?: number;
   /** Dates the OTA repeated back from a CALA retreat; never imported as blocks. */
   echoed?: number;
+  /** The channel sent an empty calendar: the dates stay until it is confirmed. */
+  held?: boolean;
   conflicts?: { code: string; arrival: string; departure: string; source: string }[];
 }
 type ClaimedLink = { id: string; url: string; hash: string | null; claimedAt: string };
@@ -24,15 +28,12 @@ type ParsedFeed = ReturnType<typeof parseOtaCalendar>;
 
 export const untyped = (client: unknown) => client as SupabaseClient;
 
-function readBookings(all: ParsedFeed) {
-  const booked = bookedEvents(all);
-  return {
-    ignored: all.filter((event) => !event.cancelled && event.kind === "unavailable").length,
-    events: booked.map(({ uid, arrival, departure, cancelled, confirmed, guestName, externalCode }) => ({
-      uid, arrival, departure, cancelled, confirmed, guestName, externalCode,
-    })),
-  };
-}
+/** What the database needs of each event; `closed` sets availability marks apart. */
+const feedItems = (all: ParsedFeed) =>
+  all.map(({ uid, arrival, departure, cancelled, confirmed, guestName, externalCode, kind }) => ({
+    uid, arrival, departure, cancelled, confirmed, guestName, externalCode,
+    ...(kind === "unavailable" ? { closed: true } : {}),
+  }));
 
 const downloadFailure = (error: unknown) => error instanceof DomainError ? error.message : "No pudimos leer el calendario.";
 
@@ -46,25 +47,22 @@ export async function syncCalendarLink(linkId: string, checked?: { url: string; 
 
   const lease = { id: link.id, claimedAt: link.claimedAt };
   let item: Record<string, unknown>;
-  let ignored = 0;
   try {
     const snapshot = checked?.url === link.url ? checked.feed : parseOtaCalendar(await fetchCalendar(link.url));
-    const booked = readBookings(snapshot);
-    ignored = booked.ignored;
-    item = { ...lease, events: booked.events };
+    item = { ...lease, events: feedItems(snapshot) };
   } catch (error) {
     item = { ...lease, failure: downloadFailure(error) };
   }
   const { data, error } = await untyped(supabaseAdminClient()).rpc("pms_service_calendar_commit", { item });
   if (error) return { ok: false, error: "No pudimos guardar el calendario. Inténtalo de nuevo." };
   const result = data as SyncResult & { stale?: boolean };
-  return result.stale ? busy : { ...result, ignored };
+  return result.stale ? busy : result;
 }
 
 /** Same bookings → same hash (OTAs stamp every download with the time). */
 export async function calendarHash(text: string) {
   const stable = text.replace(/^(DTSTAMP|LAST-MODIFIED|CREATED|PRODID|X-PUBLISHED-TTL|REFRESH-INTERVAL)[^\n]*\n/gim, "");
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`ota-snapshot-v3\n${stable}`));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`ota-snapshot-v4\n${stable}`));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -95,7 +93,7 @@ export async function syncCalendarBatch(options: { max?: number; every?: number 
             items.push({
               ...lease,
               hash,
-              events: readBookings(parseOtaCalendar(text)).events,
+              events: feedItems(parseOtaCalendar(text)),
             });
         } catch (e) {
           items.push({ ...lease, failure: downloadFailure(e) });

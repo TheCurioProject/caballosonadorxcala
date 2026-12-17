@@ -8,7 +8,6 @@ import { retireLegacySource } from "@/lib/cala/connectors/legacy";
 import { DomainError, invariant } from "@/cala/domain/shared/errors";
 import { publicCalendar } from "@/cala/infrastructure/public-calendar";
 import {
-  bookedEvents,
   fetchCalendar,
   normalizeCalendarUrl,
   parseOtaCalendar,
@@ -29,6 +28,7 @@ const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("calendar.inspect"), propertyId: id, url: z.string().min(1).max(2000) }),
   z.object({ action: z.literal("calendar.connect"), propertyId: id, unitId: id, provider, url: z.string().min(1).max(2000) }),
   z.object({ action: z.literal("calendar.sync"), propertyId: id, linkId: id }),
+  z.object({ action: z.literal("calendar.closed"), propertyId: id, linkId: id, enabled: z.boolean() }),
   z.object({ action: z.literal("calendar.unlink"), propertyId: id, linkId: id }),
   z.object({ action: z.literal("calendar.remove"), propertyId: id, unitId: id, provider }),
   z.object({ action: z.literal("calendar.guest"), propertyId: id, blockId: id, name: z.string().trim().max(120) }),
@@ -145,15 +145,16 @@ export async function POST(request: Request) {
         const events = parseOtaCalendar(await fetchCalendar(url));
         const today = new Date().toISOString().slice(0, 10);
         const current = events.filter((e) => !e.cancelled && e.departure >= today);
-        const upcoming = bookedEvents(current).sort((a, b) => a.arrival.localeCompare(b.arrival));
+        const sorted = current.sort((a, b) => a.arrival.localeCompare(b.arrival));
+        const bookings = sorted.filter((e) => e.kind === "reservation").length;
         return NextResponse.json({
           ok: true,
           detected: providerForUrl(url),
           total: events.length,
-          upcoming: upcoming.length,
-          // "Airbnb (Not available)" marks: shown to the user, never imported.
-          ignored: current.length - upcoming.length,
-          sample: upcoming.slice(0, 8).map(({ arrival, departure, summary }) => ({ arrival, departure, summary })),
+          upcoming: bookings,
+          // "Airbnb (Not available)" marks: they close dates, but are not bookings.
+          marks: sorted.length - bookings,
+          sample: sorted.slice(0, 8).map(({ arrival, departure, summary, kind }) => ({ arrival, departure, summary, mark: kind === "unavailable" })),
         });
       }
       case "calendar.connect": {
@@ -181,6 +182,13 @@ export async function POST(request: Request) {
             { status: 429, headers: { "Retry-After": String(result.retryAfter) } },
           );
         }
+        if (isWebsiteProperty(cmd.propertyId)) revalidatePublicSite();
+        return NextResponse.json(result);
+      }
+      case "calendar.closed": {
+        const result = await operatorRpc("pms_calendar_closed_dates", {
+          org: organizationId, prop: cmd.propertyId, link: cmd.linkId, enabled: cmd.enabled,
+        });
         if (isWebsiteProperty(cmd.propertyId)) revalidatePublicSite();
         return NextResponse.json(result);
       }

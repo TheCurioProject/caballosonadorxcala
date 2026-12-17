@@ -48,3 +48,18 @@ test("a partial HTTP response is rejected even if it contains calendar markers",
   peer(() => response(206));
   await expect(fetchCalendar(`https://${hostname}/example.ics`)).rejects.toMatchObject({ code: "CALENDAR_UNREACHABLE" });
 });
+
+test("a passing failure of the channel is tried once more, a dead link is not", async () => {
+  let calls = 0;
+  peer(() => response(++calls === 1 ? 503 : 200));
+  await expect(fetchCalendar(`https://${hostname}/example.ics`)).resolves.toBe(feed);
+  expect(calls).toBe(2);
+  calls = 0;
+  peer(() => { calls++; return response(503); });
+  await expect(fetchCalendar(`https://${hostname}/example.ics`)).rejects.toMatchObject({ code: "CALENDAR_UNREACHABLE" });
+  expect(calls).toBe(2);
+  calls = 0;
+  peer(() => { calls++; return response(404); });
+  await expect(fetchCalendar(`https://${hostname}/example.ics`)).rejects.toMatchObject({ code: "CALENDAR_NOT_FOUND" });
+  expect(calls).toBe(1);
+});

@@ -468,8 +468,9 @@ export function MultiCalendar({
     return () => el.removeEventListener("touchmove", block);
   }, []);
 
-  // With the pointer over the calendar, the mouse wheel pans the days instead
-  // of scrolling the page; outside the calendar the page scrolls as usual.
+  // With the pointer over the day cells, the mouse wheel pans the days instead
+  // of scrolling the page; over the unit names and the header, or outside the
+  // calendar, the page scrolls as usual.
   // Horizontal trackpad swipes and shift+wheel keep their native behaviour,
   // and ctrl/⌘+wheel (zoom) is left alone.
   useEffect(() => {
@@ -478,6 +479,7 @@ export function MultiCalendar({
     const wheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (!(e.target as Element).closest?.(".mc-track")) return;
       if (el.scrollWidth <= el.clientWidth) return;
       const unit =
         e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientWidth : 1;

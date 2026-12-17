@@ -215,6 +215,8 @@ test("calendar snapshots reject malformed events instead of treating them as rem
   expect(() => parseOtaCalendar(snapshot("BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20270301"))).toThrow();
   expect(() => parseOtaCalendar(snapshot(event("DTSTART:20270301") + "\r\n" + event("DTSTART:20270304")))).toThrow();
   expect(parseOtaCalendar(snapshot(""))).toEqual([]);
+  // The very same event twice does not stop the rest of the calendar.
+  expect(parseOtaCalendar(snapshot(event("DTSTART:20270301") + "\r\n" + event("DTSTART:20270301")))).toHaveLength(1);
 });
 
 test("calendar import handles case, folded text, dates with durations and nested alarms", () => {
