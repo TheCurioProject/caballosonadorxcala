@@ -198,6 +198,8 @@ export function propertyCommand(c: Context, cmd: Command) {
         name: cmd.name,
         city: cmd.city,
         policy: cmd.policy,
+        houseRules: cmd.houseRules ?? p.houseRules,
+        arrivalInfo: cmd.arrivalInfo ?? p.arrivalInfo,
         allowedOverbooking: cmd.allowedOverbooking,
         address: cmd.address ?? p.address,
         concept: cmd.concept ?? p.concept,

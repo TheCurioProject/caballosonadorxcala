@@ -83,7 +83,11 @@ export interface Property {
   address: string;
   checkIn: string;
   checkOut: string;
+  /** Cancellation policy. */
   policy: string;
+  /** For the guest: shown in the invoice and its e-mail. */
+  houseRules?: string;
+  arrivalInfo?: string;
   taxBps: number;
   allowedOverbooking: number;
   /** How a house with rooms is sold. Absent means both. */

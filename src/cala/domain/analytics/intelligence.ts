@@ -2,6 +2,7 @@ import type { InventoryType, State } from "../model";
 import { addDays } from "../shared/dates";
 import { performance, type AnalyticsState, type PerformanceDay } from "./performance";
 import { marketSummary } from "./market";
+import { isImportedStay } from "../calendar/stays";
 
 /**
  * CALA Intelligence: price suggestions, forecast and year-over-year,
@@ -172,11 +173,17 @@ const occupancyOf = (d: PerformanceDay) => {
   return free > 0 ? Math.min(1, d.occupied / free) : null;
 };
 
+/** Arrival of the first stay known to CALA, imported ones included. */
+function firstStay(state: IntelligenceState, propertyId: string, counts: (status: string) => boolean) {
+  return [
+    ...state.reservations.filter((r) => r.propertyId === propertyId && counts(r.status)),
+    ...state.blocks.filter((b) => b.propertyId === propertyId && isImportedStay(b)),
+  ].reduce<string | null>((min, s) => (min === null || s.arrival < min ? s.arrival : min), null);
+}
+
 /** The last 371 days of one room type, from the hotel's first stay on (months before CALA are not "empty"). */
 function history(state: IntelligenceState, propertyId: string, typeId: string, today: string): History {
-  const first = state.reservations
-    .filter((r) => r.propertyId === propertyId && ACTIVE.includes(r.status))
-    .reduce<string | null>((min, r) => (min === null || r.arrival < min ? r.arrival : min), null);
+  const first = firstStay(state, propertyId, (status) => ACTIVE.includes(status));
   const start = first && first > addDays(today, -371) ? first : addDays(today, -371);
   const byDate = new Map<string, number>();
   const sums = Array(7).fill(0),
@@ -384,6 +391,8 @@ export interface MonthCompare {
 }
 export interface Metrics {
   nights: number;
+  /** Nights with a price in CALA: imported stays have none and stay out of ADR. */
+  pricedNights: number;
   capacity: number;
   revenueMinor: number;
   occupancy: number | null;
@@ -392,14 +401,16 @@ export interface Metrics {
 }
 function metrics(days: PerformanceDay[]): Metrics {
   const nights = days.reduce((n, d) => n + d.occupied, 0);
+  const pricedNights = days.reduce((n, d) => n + d.occupied - d.unpriced, 0);
   const capacity = days.reduce((n, d) => n + d.capacity - d.blocked, 0);
   const revenueMinor = days.reduce((n, d) => n + d.roomRevenueMinor, 0);
   return {
     nights,
+    pricedNights,
     capacity,
     revenueMinor,
     occupancy: capacity ? nights / capacity : null,
-    adrMinor: nights ? Math.round(revenueMinor / nights) : null,
+    adrMinor: pricedNights ? Math.round(revenueMinor / pricedNights) : null,
     revparMinor: capacity ? Math.round(revenueMinor / capacity) : null,
   };
 }
@@ -423,11 +434,11 @@ export function yearOverYear(state: IntelligenceState, input: { propertyId: stri
       const booked = bookedOn(r.createdAt, tz);
       return booked !== null && booked <= cutoff;
     }),
+    // Imported stays carry no booking date, so they cannot be placed at this point.
+    blocks: state.blocks.filter((b) => !isImportedStay(b)),
   };
   // Months before the hotel's first stay in CALA have no data: they are not empty months.
-  const first = state.reservations
-    .filter((r) => r.propertyId === input.propertyId && r.status !== "cancelled")
-    .reduce<string | null>((min, r) => (min === null || r.arrival < min ? r.arrival : min), null);
+  const first = firstStay(state, input.propertyId, (status) => status !== "cancelled");
   const known = (end: string) => first !== null && end > first;
   const unknown = (m: Metrics): Metrics => ({ ...m, occupancy: null, adrMinor: null, revparMinor: null });
   const months: MonthCompare[] = [];
@@ -457,11 +468,12 @@ export function yearOverYear(state: IntelligenceState, input: { propertyId: stri
         (a, b) => {
           if (!b) return a;
           const nights = a.nights + b.nights,
+            pricedNights = a.pricedNights + b.pricedNights,
             capacity = a.capacity + b.capacity,
             revenueMinor = a.revenueMinor + b.revenueMinor;
-          return { nights, capacity, revenueMinor, occupancy: capacity ? nights / capacity : null, adrMinor: nights ? Math.round(revenueMinor / nights) : null, revparMinor: capacity ? Math.round(revenueMinor / capacity) : null };
+          return { nights, pricedNights, capacity, revenueMinor, occupancy: capacity ? nights / capacity : null, adrMinor: pricedNights ? Math.round(revenueMinor / pricedNights) : null, revparMinor: capacity ? Math.round(revenueMinor / capacity) : null };
         },
-        { nights: 0, capacity: 0, revenueMinor: 0, occupancy: null, adrMinor: null, revparMinor: null },
+        { nights: 0, pricedNights: 0, capacity: 0, revenueMinor: 0, occupancy: null, adrMinor: null, revparMinor: null },
       );
   // Year to date: only the days already lived, against the same calendar days a year before.
   const ytdEnd = input.today < `${input.year + 1}-01-01` ? input.today : `${input.year + 1}-01-01`;

@@ -3,6 +3,7 @@
 import { CalaLogo } from "@/cala/components/brand/cala-logo";
 import { Icon, Modal } from "@/cala/components/ui/primitives";
 import { useWorkspace } from "@/cala/features/workspace/context";
+import { InvoiceMail } from "./invoice-mail";
 import { money, shortDate } from "@/cala/lib/format";
 import { useI18n } from "@/cala/lib/i18n";
 import {
@@ -69,6 +70,11 @@ export function ReservationInvoice({
   const methodName = (method?: string, provider?: string) =>
     t(methodLabel[method ?? ""] ?? methodLabel[provider ?? ""] ?? "Otro");
   const fmt = (n: number) => money(n, reservation.currency);
+  const guestInfo = [
+    ["Instrucciones de llegada", property?.arrivalInfo],
+    ["Reglas de la casa", property?.houseRules],
+    ["Política de cancelación", property?.policy],
+  ].filter((item): item is [string, string] => Boolean(item[1]?.trim()));
 
   return (
     <Modal title={t("Invoice de reserva")} onClose={onClose} wide>
@@ -117,10 +123,16 @@ export function ReservationInvoice({
           <div>
             <span>{t("Llegada")}</span>
             <strong>{shortDate(reservation.arrival)}</strong>
+            {property && (
+              <small>{t("desde las {time}", { time: property.checkIn })}</small>
+            )}
           </div>
           <div>
             <span>{t("Salida")}</span>
             <strong>{shortDate(reservation.departure)}</strong>
+            {property && (
+              <small>{t("hasta las {time}", { time: property.checkOut })}</small>
+            )}
           </div>
           <div>
             <span>{t("Huésped")}</span>
@@ -247,6 +259,18 @@ export function ReservationInvoice({
           </dl>
         </section>
 
+        {guestInfo.length > 0 && (
+          <section className="invoice-info">
+            <h3>{t("Información de tu estancia")}</h3>
+            {guestInfo.map(([label, text]) => (
+              <div key={label}>
+                <span className="invoice-label">{t(label)}</span>
+                <p data-no-translate>{text}</p>
+              </div>
+            ))}
+          </section>
+        )}
+
         <footer className="invoice-footer">
           <div>
             <strong>CALA</strong>
@@ -259,10 +283,11 @@ export function ReservationInvoice({
         <button className="button secondary" onClick={onClose}>
           {t("Cerrar")}
         </button>
-        <button className="button primary" onClick={() => window.print()}>
+        <button className="button secondary" onClick={() => window.print()}>
           <Icon name="download" />
           {t("Imprimir / Guardar PDF")}
         </button>
+        <InvoiceMail reservation={reservation} />
       </div>
     </Modal>
   );

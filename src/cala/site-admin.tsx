@@ -1,6 +1,7 @@
 "use client";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { watchFields } from "@/cala/lib/field-formatter";
 import { LocaleProvider, type Locale } from "@/cala/lib/i18n";
 import { PwaProvider } from "@/cala/features/pwa/provider";
 import { WorkspaceApp } from "@/cala/features/workspace/app";
@@ -12,6 +13,7 @@ export function SiteAdmin({
   children: ReactNode;
   locale?: Locale;
 }) {
+  useEffect(() => watchFields(), []);
   const section = usePathname().split("/")[2] || "inicio";
   const legacy = [
     "content",

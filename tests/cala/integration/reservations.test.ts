@@ -3,6 +3,7 @@ import { LocalPersistenceAdapter } from "@/cala/infrastructure/persistence/local
 import { seedState } from "../fixtures/seed";
 import { ApplicationService } from "@/cala/application/service";
 import { today, addDays } from "@/cala/domain/shared/dates";
+import { agreedTotal } from "@/cala/domain/reservations/pricing";
 import { snapshot } from "@/cala/application/queries";
 const actor = {
   userId: "user-owner",
@@ -162,4 +163,29 @@ test("trash hides a stay, frees its dates, recovers it only while free and purge
   expect(store.read().reservations.some((r) => r.id === first.id)).toBe(false);
   expect(store.read().reservationTrash?.map((t) => t.reservationId)).toEqual([third.id]);
   store.close();
+});
+test("an agreed price replaces the rates when creating and editing, and the folio follows", () => {
+  const { store, app } = setup();
+  const r = app.execute(actor, { ...reservation, totalMinor: 123450 }, "manual-create");
+  const total = () => {
+    const s = store.read();
+    const items = s.folioItems.filter((i) => i.reservationId === r.id);
+    expect(items).toHaveLength(1);
+    expect(items[0].amountMinor).toBe(s.reservations.find((x) => x.id === r.id)!.totalMinor);
+    return items[0].amountMinor;
+  };
+  expect(total()).toBe(123450);
+  app.execute(actor, { ...reservation, id: r.id, version: 1, totalMinor: 99900 }, "manual-edit");
+  expect(total()).toBe(99900);
+  app.execute(actor, { ...reservation, id: r.id, version: 2 }, "back-to-rates");
+  expect(total()).toBeGreaterThan(123450);
+  expect(() => app.execute(actor, { ...reservation, id: r.id, version: 3, totalMinor: -1 }, "negative-price")).toThrow();
+  store.close();
+});
+test("agreed prices are written as a total or per night", () => {
+  expect(agreedTotal({ mode: "rates", amount: "x" }, 3)).toBeUndefined();
+  expect(agreedTotal({ mode: "total", amount: "$1,500" }, 3)).toBe(150000);
+  expect(agreedTotal({ mode: "total", amount: "12,345.50" }, 3)).toBe(1234550);
+  expect(agreedTotal({ mode: "night", amount: "999,50" }, 3)).toBe(299850);
+  expect(() => agreedTotal({ mode: "total", amount: "" }, 3)).toThrow(/importe/);
 });

@@ -1,6 +1,8 @@
-import type { State } from "../model";
+import type { Reservation, State } from "../model";
 import { nights } from "../shared/dates";
 import { invariant } from "../shared/errors";
+import { parseMoney } from "../shared/money";
+/** `rules: false` prices a stay already sold: later restrictions don't apply to it. */
 export function priceStay(
   s: Pick<State, "properties" | "inventoryTypes" | "ratePlans" | "rateDays">,
   propertyId: string,
@@ -8,6 +10,7 @@ export function priceStay(
   ratePlanId: string,
   arrival: string,
   departure: string,
+  rules = true,
 ) {
   const days = nights(arrival, departure);
   const type = s.inventoryTypes.find(
@@ -30,7 +33,7 @@ export function priceStay(
         d.ratePlanId === ratePlanId &&
         d.date === date,
     );
-    if (day) {
+    if (day && rules) {
       invariant(
         !day.closed,
         "RATE_CLOSED",
@@ -57,7 +60,7 @@ export function priceStay(
       d.date === departure,
   );
   invariant(
-    !departureRate?.ctd,
+    !rules || !departureRate?.ctd,
     "DEPARTURE_CLOSED",
     "No se permiten salidas en esa fecha.",
   );
@@ -75,4 +78,30 @@ export function priceStay(
     totalMinor: subtotal + tax,
     nights: days.length,
   };
+}
+
+/** An edition that keeps room type, plan and dates. */
+export const sameStay = (
+  a: Pick<Reservation, StayKey>,
+  b: Pick<Reservation, StayKey>,
+) =>
+  a.inventoryTypeId === b.inventoryTypeId &&
+  a.ratePlanId === b.ratePlanId &&
+  a.arrival === b.arrival &&
+  a.departure === b.departure;
+type StayKey = "inventoryTypeId" | "ratePlanId" | "arrival" | "departure";
+
+/** How a stay is priced by hand: the rates, one total, or an amount per night. */
+export type StayPricing = { mode: "rates" | "total" | "night"; amount: string };
+/** Agreed total (taxes included), or undefined when the rates decide. */
+export function agreedTotal(pricing: StayPricing, nightCount: number) {
+  if (pricing.mode === "rates") return undefined;
+  const amount = parseMoney(pricing.amount);
+  const total = pricing.mode === "night" ? amount * nightCount : amount;
+  invariant(
+    total <= 100000000000,
+    "INVALID_MONEY",
+    "El importe supera el límite permitido.",
+  );
+  return total;
 }

@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { assets, type AssetId } from "@/cala/assets/registry";
 import { parseMoney, moneyInput } from "@/cala/domain/shared/money";
 import { statusLabels } from "@/cala/lib/format";
 import { useI18n } from "@/cala/lib/i18n";
 import { CalaLoader, CalaMark } from "./cala-loader";
+import { PhoneField } from "./phone-field";
 /** Lets CSS shrink a KPI figure to fit its tile (see device-tiers.css §5). */
 export function fitChars(value: unknown): React.CSSProperties {
   return {
@@ -153,6 +154,8 @@ export interface Field {
   step?: number;
   help?: string;
   disabled?: boolean;
+  /** Starts a group of fields with this heading. */
+  section?: { title: string; help?: string };
 }
 export function Form({
   fields,
@@ -169,7 +172,7 @@ export function Form({
   onCancel?: () => void;
   children?: React.ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fieldId = useId();
@@ -205,8 +208,32 @@ export function Form({
     >
       <div className="form-grid">
         {fields.map((f) => (
+          <Fragment key={f.name}>
+          {f.section && (
+            <div className="form-section">
+              <h3>{f.section.title}</h3>
+              {f.section.help && <p>{f.section.help}</p>}
+            </div>
+          )}
+          {f.type === "tel" ? (
+            <div className="field">
+              <label htmlFor={`${fieldId}-${f.name}`}>
+                {f.label}
+                {f.required !== false && <span aria-hidden="true"> *</span>}
+              </label>
+              <PhoneField
+                id={`${fieldId}-${f.name}`}
+                name={f.name}
+                lang={locale}
+                value={String(f.value ?? "")}
+                required={f.required !== false}
+                disabled={busy || f.disabled}
+                describedBy={f.help ? `${fieldId}-${f.name}-help` : undefined}
+              />
+              {f.help && <small id={`${fieldId}-${f.name}-help`}>{f.help}</small>}
+            </div>
+          ) : (
           <label
-            key={f.name}
             className={
               f.type === "textarea"
                 ? "field field-full"
@@ -290,6 +317,8 @@ export function Form({
             )}{" "}
             {f.help && <small id={`${fieldId}-${f.name}-help`}>{f.help}</small>}
           </label>
+          )}
+          </Fragment>
         ))}
       </div>
       {children}

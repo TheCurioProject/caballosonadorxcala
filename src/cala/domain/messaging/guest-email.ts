@@ -52,7 +52,7 @@ export function buttonProblem(b: EmailButton) {
   return "";
 }
 
-const escape = (s: string) =>
+export const escapeHtml = (s: string) =>
   s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -61,14 +61,14 @@ const escape = (s: string) =>
     .replace(/'/g, "&#39;");
 
 /** Escaped text with clickable https links and line breaks. */
-function richText(text: string) {
+export function richText(text: string) {
   return text
     .split(/(https?:\/\/[^\s<>"']+)/g)
     .map((part, i) => {
-      if (i % 2 === 0) return escape(part);
+      if (i % 2 === 0) return escapeHtml(part);
       const trail = part.match(/[.,;:!?)]+$/)?.[0] ?? "";
       const url = trail ? part.slice(0, -trail.length) : part;
-      return `<a href="${escape(url)}" style="color:#7a4b2a;text-decoration:underline">${escape(url)}</a>${escape(trail)}`;
+      return `<a href="${escapeHtml(url)}" style="color:#7a4b2a;text-decoration:underline">${escapeHtml(url)}</a>${escapeHtml(trail)}`;
     })
     .join("")
     .replace(/\n/g, "<br>");
@@ -111,20 +111,20 @@ export function buildGuestEmail(input: GuestEmailInput) {
   const buttonHtml = buttons
     .map(
       (b) =>
-        `<tr><td style="padding:0 0 12px"><a href="${escape(b.url)}" style="display:inline-block;background:#7a4b2a;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;line-height:1.2;padding:13px 22px;border-radius:8px">${escape(b.label)}</a></td></tr>`,
+        `<tr><td style="padding:0 0 12px"><a href="${escapeHtml(b.url)}" style="display:inline-block;background:#7a4b2a;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;line-height:1.2;padding:13px 22px;border-radius:8px">${escapeHtml(b.label)}</a></td></tr>`,
     )
     .join("");
   const files = input.attachments.length
-    ? `<p style="margin:8px 0 0;font-size:13px;color:#6b5f57"><strong>${escape(t.attached)}:</strong> ${input.attachments.map((a) => escape(a.fileName)).join(", ")}</p>`
+    ? `<p style="margin:8px 0 0;font-size:13px;color:#6b5f57"><strong>${escapeHtml(t.attached)}:</strong> ${input.attachments.map((a) => escapeHtml(a.fileName)).join(", ")}</p>`
     : "";
-  const html = `<!doctype html><html lang="${escape(input.locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(subject)}</title></head>
+  const html = `<!doctype html><html lang="${escapeHtml(input.locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head>
 <body style="margin:0;padding:0;background:#f4efe9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4efe9;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden">
-<tr><td style="padding:22px 28px;border-bottom:1px solid #eee4da;font-size:18px;font-weight:700;color:#2b2420">${escape(input.propertyName)}</td></tr>
+<tr><td style="padding:22px 28px;border-bottom:1px solid #eee4da;font-size:18px;font-weight:700;color:#2b2420">${escapeHtml(input.propertyName)}</td></tr>
 <tr><td style="padding:28px 28px 12px">${paragraphs}
 ${buttonHtml ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px">${buttonHtml}</table>` : ""}${files}</td></tr>
-<tr><td style="padding:16px 28px 24px;font-size:12px;color:#8a7d73">${escape(t.footer)}</td></tr>
+<tr><td style="padding:16px 28px 24px;font-size:12px;color:#8a7d73">${escapeHtml(t.footer)}</td></tr>
 </table></td></tr></table></body></html>`;
   const text = [
     body,

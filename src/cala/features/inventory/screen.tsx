@@ -1,4 +1,6 @@
 "use client";
+import { importedStays, reservationStay } from "@/cala/domain/calendar/stays";
+import { otaCalendarLabel } from "@/cala/features/reservations/calendar-shared";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -506,12 +508,13 @@ function RoomDialog({
   ).length;
   const blocks = data.blocks.filter((b) => b.unitId === unit.id && b.active);
   const stays = data.reservations.filter((r) => r.unitId === unit.id);
-  const next = stays
-    .filter(
-      (r) =>
-        r.departure >= data.today &&
-        ["pending", "confirmed", "checked_in"].includes(r.status),
-    )
+  const next = [
+    ...stays
+      .filter((r) => ["pending", "confirmed", "checked_in"].includes(r.status))
+      .map(reservationStay),
+    ...importedStays(data, unit.propertyId).filter((s) => s.unitId === unit.id),
+  ]
+    .filter((s) => s.departure >= data.today)
     .sort((a, b) => a.arrival.localeCompare(b.arrival))
     .slice(0, 3);
   const deletable = !isHouse && !stays.length;
@@ -554,10 +557,17 @@ function RoomDialog({
             <ul className="unit-stays">
               {next.map((r) => (
                 <li key={r.id}>
-                  <Link href={"/admin/reservas?reservation=" + r.id}>
-                    {shortDate(r.arrival)} — {shortDate(r.departure)} ·{" "}
-                    {r.confirmationCode}
-                  </Link>
+                  {r.reservation ? (
+                    <Link href={"/admin/reservas?reservation=" + r.id}>
+                      {shortDate(r.arrival)} — {shortDate(r.departure)} ·{" "}
+                      {r.reservation.confirmationCode}
+                    </Link>
+                  ) : (
+                    <>
+                      {shortDate(r.arrival)} — {shortDate(r.departure)} ·{" "}
+                      <span data-no-translate>{otaCalendarLabel(r.block)}</span>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
@@ -832,8 +842,16 @@ function PropertySettings({
           </dd>
         </div>
         <div>
-          <dt>{tr("Reglas de la casa y cancelación")}</dt>
-          <dd>{p.policy || "—"}</dd>
+          <dt>{tr("Reglas de la casa")}</dt>
+          <dd className="pre-line">{p.houseRules || "—"}</dd>
+        </div>
+        <div>
+          <dt>{tr("Instrucciones de llegada")}</dt>
+          <dd className="pre-line">{p.arrivalInfo || "—"}</dd>
+        </div>
+        <div>
+          <dt>{tr("Política de cancelación")}</dt>
+          <dd className="pre-line">{p.policy || "—"}</dd>
         </div>
       </dl>
     );
@@ -862,18 +880,6 @@ function PropertySettings({
           required: false,
         },
         {
-          name: "checkIn",
-          label: tr("Llegada desde"),
-          type: "time",
-          value: p.checkIn,
-        },
-        {
-          name: "checkOut",
-          label: tr("Salida hasta"),
-          type: "time",
-          value: p.checkOut,
-        },
-        {
           name: "taxPercent",
           label: tr("Impuestos (%)"),
           type: "number",
@@ -892,8 +898,40 @@ function PropertySettings({
           help: tr("No autoriza solapamientos de una misma unidad física."),
         },
         {
+          name: "checkIn",
+          section: {
+            title: tr("Información para el huésped"),
+            help: tr("Se muestra en el invoice y en el correo que recibe el huésped. Lo que dejes vacío no aparece."),
+          },
+          label: tr("Llegada desde"),
+          type: "time",
+          value: p.checkIn,
+        },
+        {
+          name: "checkOut",
+          label: tr("Salida hasta"),
+          type: "time",
+          value: p.checkOut,
+        },
+        {
+          name: "houseRules",
+          label: tr("Reglas de la casa"),
+          type: "textarea",
+          value: p.houseRules ?? "",
+          required: false,
+          help: tr("Por ejemplo: horario de silencio, mascotas, fumar, visitas y uso de la alberca."),
+        },
+        {
+          name: "arrivalInfo",
+          label: tr("Instrucciones de llegada"),
+          type: "textarea",
+          value: p.arrivalInfo ?? "",
+          required: false,
+          help: tr("Cómo llegar, estacionamiento y a quién llamar. No escribas aquí códigos de acceso ni contraseñas."),
+        },
+        {
           name: "policy",
-          label: tr("Reglas de la casa y cancelación"),
+          label: tr("Política de cancelación"),
           type: "textarea",
           value: p.policy,
           required: false,
@@ -911,6 +949,8 @@ function PropertySettings({
           taxBps: Math.round(Number(v.taxPercent) * 100),
           allowedOverbooking: v.allowedOverbooking,
           policy: v.policy,
+          houseRules: v.houseRules,
+          arrivalInfo: v.arrivalInfo,
           version: p.version,
         });
         onDone();

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { marketRowSchema } from "@/cala/domain/analytics/market";
 import { isDate } from "@/cala/domain/shared/dates";
 import { AMENITY_KEYS } from "@/cala/domain/properties/options";
+import { formatEmail, formatName } from "@/cala/domain/shared/input-format";
 import { workspacePreferencesSchema } from "@/cala/domain/workspace/preferences";
 const id = z.string().min(1).max(100),
   name = z.string().trim().min(1).max(160),
@@ -9,6 +10,7 @@ const id = z.string().min(1).max(100),
   date = z.string().refine(isDate, "Fecha inválida"),
   money = z.number().int().min(0).max(100000000000),
   version = z.number().int().positive();
+const guestName = z.string().transform(formatName).pipe(name);
 const paymentFields = {
   concept: z.enum([
     "prepayment",
@@ -190,6 +192,8 @@ export const commandSchema = z.discriminatedUnion("type", [
     name,
     city: name,
     policy: text,
+    houseRules: text.optional(),
+    arrivalInfo: text.optional(),
     allowedOverbooking: z.number().int().min(0).max(10),
     address: text.optional(),
     concept: z.enum(concepts).optional(),
@@ -208,9 +212,12 @@ export const commandSchema = z.discriminatedUnion("type", [
     type: z.literal("guest.save"),
     ...base,
     id: id.optional(),
-    firstName: name,
-    lastName: name,
-    email: z.union([z.email(), z.literal("")]),
+    firstName: guestName,
+    lastName: guestName,
+    email: z
+      .string()
+      .transform(formatEmail)
+      .pipe(z.union([z.email(), z.literal("")])),
     phone: z.union([z.string().regex(/^\+[1-9]\d{6,14}$/), z.literal("")]),
     country: z.string().regex(/^[A-Z]{2}$/),
     notes: text,
@@ -293,6 +300,10 @@ export const commandSchema = z.discriminatedUnion("type", [
     children: z.number().int().min(0).max(100),
     notes: text,
     status: z.enum(["draft", "pending", "confirmed"]),
+    /** Agreed price of the whole stay, taxes included; absent = the calendar's rates. */
+    totalMinor: money.optional(),
+    /** New reservations: e-mail the invoice to the guest (Pro). */
+    sendInvoice: z.boolean().optional(),
     version: version.optional(),
   }),
   z.object({
@@ -524,7 +535,7 @@ export const commandSchema = z.discriminatedUnion("type", [
     type: z.literal("team.invite"),
     organizationId: id,
     name,
-    email: z.email(),
+    email: z.string().transform(formatEmail).pipe(z.email()),
     role: z.enum(roles),
     propertyIds: z.array(id),
   }),

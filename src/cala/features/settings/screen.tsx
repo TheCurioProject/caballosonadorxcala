@@ -202,7 +202,7 @@ export function Settings() {
                 },
                 {
                   name: "policy",
-                  label: t("Política"),
+                  label: t("Política de cancelación"),
                   type: "textarea",
                   value: p.policy,
                 },

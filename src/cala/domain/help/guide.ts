@@ -131,7 +131,7 @@ export const guide: GuideTopic[] = [
       title: "Inicio",
       summary: "El resumen del día: llegadas, salidas, huéspedes en casa, saldo por cobrar y lo que necesita tu atención.",
       steps: [
-        "Revisa las pestañas Llegadas, Salidas y En casa para preparar el día.",
+        "Revisa las pestañas Por llegar, Por salir y En casa: muestran hoy y los próximos 7 días, igual que el calendario, con las estancias de Airbnb, Google y otros canales conectados.",
         "«Necesita tu atención» lista unidades por limpiar, tareas y canales con incidencias.",
         "«Personalizar Inicio» muestra u oculta indicadores y bloques.",
       ],
@@ -140,7 +140,7 @@ export const guide: GuideTopic[] = [
       title: "Home",
       summary: "Today at a glance: arrivals, departures, in-house guests, balance due and what needs attention.",
       steps: [
-        "Use the Arrivals, Departures and In house tabs to plan the day.",
+        "Use the Arriving, Leaving and In house tabs: they show today and the next 7 days, just like the calendar, including stays from Airbnb, Google and other connected channels.",
         "«Needs your attention» lists units to clean, tasks and channels with issues.",
         "«Customize Home» shows or hides indicators and blocks.",
       ],
@@ -183,9 +183,12 @@ export const guide: GuideTopic[] = [
       title: "Reservas",
       summary: "La lista de estancias con búsqueda y filtro por estado.",
       steps: [
-        "«Nueva reserva» te guía: huésped, fechas y unidad, tarifa y revisión.",
+        "«Nueva reserva» te guía: huésped, fechas y habitación, precio y revisión.",
+        "En «Precio de la estancia» usa tus tarifas o escribe un precio manual (total o por noche, impuestos incluidos); también al editar la reserva.",
         "Pulsa cualquier parte de una fila para abrir el detalle.",
         "En el detalle: cambia estado (check-in, check-out, cancelar), edita datos del huésped, genera la invoice y revisa el folio.",
+        "Manda el invoice al huésped con «Enviar por correo»: lleva horarios, reglas y saldo.",
+        "Al crear una reserva, el invoice se envía solo si el huésped tiene correo; puedes desmarcarlo en el último paso.",
       ],
       tip: "Cancelar libera el inventario y queda registrado en el historial.",
     },
@@ -193,9 +196,12 @@ export const guide: GuideTopic[] = [
       title: "Reservations",
       summary: "The list of stays with search and status filter.",
       steps: [
-        "«New reservation» guides you: guest, dates and unit, rate and review.",
+        "«New reservation» guides you: guest, dates and room, price and review.",
+        "In «Price of the stay» use your rates or enter a manual price (total or per night, taxes included); also when editing the reservation.",
         "Click anywhere on a row to open its details.",
         "In details: change status (check-in, check-out, cancel), edit guest data, generate the invoice and review the folio.",
+        "Send the invoice to the guest with «Send by e-mail»: it includes times, rules and balance.",
+        "When you create a reservation, the invoice is sent on its own if the guest has an e-mail; you can untick it in the last step.",
       ],
       tip: "Cancelling frees the inventory and is recorded in the history.",
     },
@@ -259,6 +265,7 @@ export const guide: GuideTopic[] = [
       summary: "Todo lo que registras en «Nueva propiedad», editable: datos de la propiedad, tipos de alojamiento, unidades y bloqueos.",
       steps: [
         "Pestaña Propiedad: nombre, tipo, dirección, horarios de llegada y salida, impuestos y política.",
+        "En «Información para el huésped» escribe horarios, reglas de la casa, cómo llegar y cancelación: aparecen en el invoice y en el correo al huésped.",
         "Pulsa una unidad para cambiar nombre, tipo, recámaras, camas, baños, si está en servicio, su limpieza y sus bloqueos.",
         "Pulsa un tipo para cambiar tarifa base, capacidad o sacarlo de la venta.",
         "«Bloquear unidad» cierra fechas por mantenimiento u otro motivo.",
@@ -269,6 +276,7 @@ export const guide: GuideTopic[] = [
       summary: "Everything you register in «New property», editable: property details, accommodation types, units and blocks.",
       steps: [
         "Property tab: name, type, address, check-in/out times, taxes and policy.",
+        "In «Information for the guest» write times, house rules, directions and cancellation: they appear in the invoice and in the guest's e-mail.",
         "Tap a unit to change its name, type, bedrooms, beds, bathrooms, whether it's in service, housekeeping and blocks.",
         "Tap a type to change its base rate, capacity or take it off sale.",
         "«Block unit» closes dates for maintenance or another reason.",

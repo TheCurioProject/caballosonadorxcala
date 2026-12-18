@@ -17,6 +17,8 @@ const commandErrors: Record<string, string> = {
     "El mensaje cambió o ya no es un borrador editable. Recarga la conversación.",
   UNIT_CONFLICT:
     "La unidad o un espacio relacionado ya está ocupado o bloqueado en alguna noche de la estancia.",
+  INVALID_INVENTORY_OR_OCCUPANCY:
+    "Los huéspedes superan la capacidad de este alojamiento. Revisa adultos y menores.",
   NO_AVAILABILITY:
     "No hay disponibilidad para todas las noches de la estancia.",
   ROOM_NOT_READY:
@@ -31,6 +33,7 @@ const commandErrors: Record<string, string> = {
     "El plan y el tipo de inventario deben pertenecer a esta propiedad.",
   RATE_RESTRICTION:
     "La estancia no cumple las restricciones de la tarifa de destino.",
+  INVALID_PRICE: "Escribe un precio válido para la estancia.",
   FOLIO_MISSING_OR_CLOSED:
     "El folio está cerrado o falta el cargo de alojamiento. Revísalo antes de recalcular.",
   MARKET_CURRENCY:

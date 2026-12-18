@@ -225,22 +225,39 @@ export async function sendGuestEmail(
     const filename = contentTypeOf(d.fileName) === contentType ? d.fileName.replace(/[\p{Cc}\p{Cf}/\\]/gu, " ") : attachmentName(d.fileName, contentType);
     attachments.push({ filename, path: await attachmentLink(d.storagePath, d.fileName), contentType });
   }
-  const replyTo = input.replyTo ?? (await guestReplyTo(input.propertyId).catch(() => null));
   const subject = `${input.subjectPrefix ?? ""}${email.subject}`.slice(0, 300);
+  const id = await postEmail({ ...input, subject, html: email.html, text: email.text, attachments });
+  return { id, subject };
+}
+
+/** Hands a finished e-mail to the mail service, in the property's name. Returns its id there. */
+export async function postEmail(input: {
+  to: string;
+  propertyId: string;
+  propertyName: string;
+  subject: string;
+  html: string;
+  text: string;
+  attachments?: { filename: string; path: string; contentType: string }[];
+  idempotencyKey?: string;
+  replyTo?: string | null;
+}) {
+  if (!mailConfigured()) throw new Error("El envío de correos no está disponible por ahora.");
+  const replyTo = input.replyTo ?? (await guestReplyTo(input.propertyId).catch(() => null));
   const { data, error } = await new Resend(process.env.RESEND_API_KEY).emails.send(
     {
       from: guestFrom(input.propertyName),
       to: [input.to],
-      subject,
-      html: email.html,
-      text: email.text,
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
       ...(replyTo ? { replyTo } : {}),
-      ...(attachments.length ? { attachments } : {}),
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
     },
     input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
   );
   if (error) throw new Error(`El servicio de correo rechazó el envío: ${error.message}`.slice(0, 480));
-  return { id: data?.id ?? null, subject };
+  return data?.id ?? null;
 }
 
 async function finish(id: string, ok: boolean, failure: string | null, providerId: string | null, subject: string | null) {

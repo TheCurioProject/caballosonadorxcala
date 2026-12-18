@@ -545,6 +545,13 @@
 .ota-calendar-label.ota-channel:not(.mc-ota-label) {
   padding: 1px 4px;
 }
+/* In lists the channel sits where reservations show their status. */
+.cala-admin td > .ota-calendar-label,
+.cala-admin .reservation-card .ota-calendar-label {
+  width: fit-content;
+  padding: 3px 8px;
+  font-size: 12px;
+}
 .cala-admin .mc-stay {
   position: relative;
   z-index: 2;

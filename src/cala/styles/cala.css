@@ -3796,6 +3796,32 @@ html[data-density="compact"] .cala-admin .list-row {
   animation: dialog-enter 0.32s var(--motion-ease) both;
 }
 
+.cala-admin .stay-price {
+  margin-bottom: 17px;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--subtle);
+}
+
+.cala-admin .stay-price-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 0 20px;
+}
+
+.cala-admin .stay-price .field {
+  margin-bottom: 10px;
+}
+
+.cala-admin .stay-price-total {
+  margin: 0;
+}
+
+.cala-admin .stay-price-total small {
+  color: var(--muted);
+}
+
 .cala-admin .wizard-form-grid {
   gap: 0 20px;
 }
@@ -3904,6 +3930,39 @@ html[data-density="compact"] .cala-admin .list-row {
   margin-top: 28px;
   padding-top: 20px;
   border-top: 1px solid var(--border);
+}
+
+.cala-admin .invoice-option:has(input:disabled) {
+  border-color: var(--border);
+  background: var(--subtle);
+  cursor: default;
+}
+
+.cala-admin .invoice-option + .invoice-option {
+  margin-top: 12px;
+}
+
+/* Heading of a group of fields in a form */
+.cala-admin .form-section {
+  grid-column: 1 / -1;
+  margin: 10px 0 14px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.cala-admin .form-section h3 {
+  margin: 0 0 4px;
+  font-size: calc(15px * var(--cala-fs, 1));
+}
+
+.cala-admin .form-section p {
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--cala-fs, 1));
+}
+
+.cala-admin .pre-line {
+  white-space: pre-line;
 }
 
 /* CALA reservation invoice */
@@ -4015,6 +4074,48 @@ html[data-density="compact"] .cala-admin .list-row {
   font-size: calc(13px * var(--cala-fs, 1));
 }
 
+.cala-admin .invoice-stay small {
+  color: #69645b;
+  font-size: calc(11px * var(--cala-fs, 1));
+}
+
+.cala-admin .invoice-info {
+  display: grid;
+  gap: 16px;
+  padding: 24px 34px 4px;
+}
+
+.cala-admin .invoice-info > div {
+  break-inside: avoid;
+}
+
+.cala-admin .invoice-info h3 {
+  margin: 0;
+  color: #102a2a;
+  font-size: calc(15px * var(--cala-fs, 1));
+}
+
+.cala-admin .invoice-info p {
+  margin: 6px 0 0;
+  color: #102a2a;
+  font-size: calc(12px * var(--cala-fs, 1));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.cala-admin .invoice-mail-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--cala-fs, 1));
+  text-align: right;
+}
+
+.cala-admin .invoice-mail-status.is-error {
+  color: var(--error);
+}
+
 .cala-admin .invoice-table-wrap {
   padding: 24px 34px 10px;
 }
@@ -4049,6 +4150,10 @@ html[data-density="compact"] .cala-admin .list-row {
   color: #69645b;
 }
 
+.cala-admin .invoice-table tfoot td:last-child {
+  text-align: right;
+}
+
 .cala-admin .invoice-table tfoot td {
   padding-top: 20px;
   font-size: calc(17px * var(--cala-fs, 1));
@@ -4076,12 +4181,16 @@ html[data-density="compact"] .cala-admin .list-row {
 
 .cala-admin .invoice-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   margin-top: 18px;
 }
 
 @media (max-width: 680px) {
+  .cala-admin .invoice-info {
+    padding-inline: 20px;
+  }
   .cala-admin .auth-locale-picker {
     top: 18px;
     right: 18px;

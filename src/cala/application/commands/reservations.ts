@@ -4,9 +4,10 @@ import type { Reservation, ReservationStatus } from "@/cala/domain/model";
 import { permit, audit, result, checkVersion, event } from "../context";
 import { invariant } from "@/cala/domain/shared/errors";
 import { assertInventory } from "@/cala/domain/inventory/availability";
-import { priceStay } from "@/cala/domain/reservations/pricing";
+import { priceStay, sameStay } from "@/cala/domain/reservations/pricing";
 import { membership } from "@/cala/domain/identity/permissions";
 import { nights } from "@/cala/domain/shared/dates";
+import { moneyInput } from "@/cala/domain/shared/money";
 const transitions: Record<ReservationStatus, ReservationStatus[]> = {
   draft: ["confirmed", "cancelled"],
   pending: ["confirmed", "cancelled", "no_show"],
@@ -272,7 +273,10 @@ export function reservationCommand(c: Context, cmd: Command) {
       cmd.ratePlanId,
       cmd.arrival,
       cmd.departure,
+      !(old && old.status !== "draft" && old.unitId === cmd.unitId && sameStay(old, cmd)),
     );
+    if (cmd.totalMinor !== undefined)
+      permit(c, cmd.organizationId, "finance.write", cmd.propertyId);
     const id = old?.id ?? c.id();
     const r: Reservation = {
       id,
@@ -293,10 +297,10 @@ export function reservationCommand(c: Context, cmd: Command) {
       confirmationCode:
         old?.confirmationCode ?? "EST-" + id.slice(0, 8).toUpperCase(),
       currency: s.properties.find((p) => p.id === cmd.propertyId)!.currency,
-      totalMinor: quote.totalMinor,
+      totalMinor: cmd.totalMinor ?? quote.totalMinor,
       createdAt: old?.createdAt ?? c.now,
     };
-    assertInventory(s, r);
+    assertInventory(s, r, old);
     if (old) Object.assign(old, r);
     else s.reservations.push(r);
     const item = s.folioItems.find(
@@ -315,7 +319,16 @@ export function reservationCommand(c: Context, cmd: Command) {
         kind: "room",
         createdAt: c.now,
       });
-    audit(c, cmd.organizationId, cmd.propertyId, cmd.type, id);
+    audit(
+      c,
+      cmd.organizationId,
+      cmd.propertyId,
+      cmd.type,
+      id,
+      ...(cmd.totalMinor === undefined
+        ? []
+        : [`Precio manual: ${moneyInput(cmd.totalMinor)} ${r.currency}`]),
+    );
     event(
       c,
       cmd.organizationId,
@@ -357,7 +370,7 @@ export function reservationCommand(c: Context, cmd: Command) {
       );
     }
     const updated = { ...r, status: cmd.status };
-    assertInventory(s, updated);
+    assertInventory(s, updated, r);
     r.status = cmd.status;
     r.version++;
     if (cmd.status === "checked_out" && r.unitId) {

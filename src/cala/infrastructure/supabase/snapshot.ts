@@ -423,7 +423,7 @@ export async function supabaseSnapshot(
       policy: configuration?.policy ?? "",
       taxBps: configuration?.tax_bps ?? 0,
       allowedOverbooking: configuration?.allowed_overbooking ?? 0,
-      ...rentalSettings(configuration?.settings_json),
+      ...propertyExtras(configuration?.settings_json),
       onboardingComplete: onboarding.complete === true,
       version: property.version,
     };
@@ -833,10 +833,12 @@ function hideTrashed(snapshot: Snapshot): Snapshot {
   };
 }
 
-/** Rental mode and website link kept in property_settings.settings_json. */
-function rentalSettings(raw: unknown): {
+/** Rental mode, website link and texts for the guest kept in property_settings.settings_json. */
+function propertyExtras(raw: unknown): {
   rentalMode?: RentalMode;
   websiteLinked?: boolean;
+  houseRules?: string;
+  arrivalInfo?: string;
 } {
   const json =
     raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
@@ -846,6 +848,8 @@ function rentalSettings(raw: unknown): {
       ? { rentalMode: mode }
       : {}),
     ...(json.websiteLinked === true ? { websiteLinked: true } : {}),
+    ...(typeof json.houseRules === "string" ? { houseRules: json.houseRules } : {}),
+    ...(typeof json.arrivalInfo === "string" ? { arrivalInfo: json.arrivalInfo } : {}),
   };
 }
 

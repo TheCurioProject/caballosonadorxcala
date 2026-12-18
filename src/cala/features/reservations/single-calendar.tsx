@@ -10,6 +10,7 @@ import {
   shiftMonth,
   unitOccupancy,
 } from "@/cala/domain/calendar/layout";
+import { parseMoney } from "@/cala/domain/shared/money";
 import { priceStay } from "@/cala/domain/reservations/pricing";
 import { Icon } from "@/cala/components/ui/primitives";
 import { money, shortDate, statusLabels, uiLocale } from "@/cala/lib/format";
@@ -229,7 +230,7 @@ export function SingleCalendar({
         inventoryTypeId: unit.inventoryTypeId,
         arrival: complete.arrival,
         departure: complete.departure,
-        amountMinor: Math.round(Number(price) * 100),
+        amountMinor: parseMoney(price),
         minStay: Math.max(1, Number(minStay) || 1),
         maxStay: Math.max(Number(minStay) || 1, rate(complete.arrival).maxStay),
         closed,
@@ -352,10 +353,9 @@ export function SingleCalendar({
                   <label className="field">
                     <span>Precio por noche ({currency})</span>
                     <input
-                      type="number"
-                      min={0}
-                      step="0.01"
+                      type="text"
                       inputMode="decimal"
+                      pattern="[0-9]+([.,][0-9]{1,2})?"
                       required
                       value={price}
                       onChange={(e) => setPrice(e.target.value)}
